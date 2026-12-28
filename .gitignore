@@ -1,0 +1,28 @@
+# Data never goes in this repo
+corpus/
+models/
+index/
+logs/
+local/
+tools/
+*.zim
+*.gguf
+*.safetensors
+*.pmtiles
+*.pbf
+*.aria2
+*.part
+SHA256SUMS
+# Hesperian and any other personal-use-only material
+hesperian/
+**/hesperian*
+extra_sources.csv
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+__pycache__/
+.env
+venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,39 @@
+/* Oracle Pip-Boy skin for Open WebUI. scripts/openwebui.* copy this file to the installed
+   open_webui/frontend/static/custom.css before each start; Open WebUI's index.html loads
+   /static/custom.css (an empty hook in the stock build). Only dark mode is re-coloured:
+   loader.js switches the default "system" theme to dark. */
+html.dark {
+  --color-gray-50: #e6ffee;
+  --color-gray-100: #d8ffe4;
+  --color-gray-200: #b9f2c9;
+  --color-gray-300: #95d9a6;
+  --color-gray-400: #7eaa88;
+  --color-gray-500: #5f8a69;
+  --color-gray-600: #3f6a4a;
+  --color-gray-700: #24432e;
+  --color-gray-800: #16281c;
+  --color-gray-850: #111f16;
+  --color-gray-900: #0c140f;
+  --color-gray-950: #070b08;
+  --oracle-accent: #3dff76;
+  --oracle-line: rgba(61, 255, 118, .28);
+  color-scheme: dark;
+}
+html.dark body,
+html.dark button,
+html.dark input,
+html.dark textarea,
+html.dark select {
+  font-family: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "Lucida Console", Menlo, "DejaVu Sans Mono", monospace;
+}
+html.dark body { background: #070b08; color: #d8ffe4; }
+html.dark ::selection { background: var(--oracle-accent); color: #070b08; }
+html.dark .markdown-prose a,
+html.dark #messages-container a { color: var(--oracle-accent); text-decoration-color: #1a8a3e; }
+html.dark .markdown-prose strong { color: #e6ffee; }
+html.dark #chat-input { caret-color: var(--oracle-accent); }
+html.dark textarea:focus,
+html.dark #chat-input:focus { outline: none; }
+html.dark * { scrollbar-color: #24432e #070b08; }
+/* Embedded in the Oracle page (loader.js adds .oracle-embed when framed). */
+html.oracle-embed.dark body { background: #0c140f; }

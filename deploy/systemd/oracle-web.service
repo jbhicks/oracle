@@ -1,0 +1,16 @@
+[Unit]
+Description=Oracle RAG web UI (127.0.0.1:8090)
+Documentation=file://%h/oracle/repo/docs/RESTORE_LINUX.md
+
+[Service]
+Type=simple
+Environment=ORACLE_HOME=%h/oracle
+Environment=PYTHONUTF8=1
+WorkingDirectory=%h/oracle/repo
+ExecStart=/bin/bash %h/oracle/repo/scripts/webd.sh 8090
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

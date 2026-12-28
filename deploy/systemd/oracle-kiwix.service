@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle kiwix-serve watchdog (127.0.0.1:8085)
+Documentation=file://%h/oracle/repo/docs/RESTORE_LINUX.md
+
+[Service]
+Type=simple
+Environment=ORACLE_HOME=%h/oracle
+WorkingDirectory=%h/oracle/repo
+ExecStart=/bin/bash %h/oracle/repo/scripts/kiwixd.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

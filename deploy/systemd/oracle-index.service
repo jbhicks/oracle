@@ -1,0 +1,16 @@
+[Unit]
+Description=Oracle indexer and embedder (incremental, watch 10s)
+Documentation=file://%h/oracle/repo/docs/RESTORE_LINUX.md
+
+[Service]
+Type=simple
+Environment=ORACLE_HOME=%h/oracle
+Environment=PYTHONUTF8=1
+WorkingDirectory=%h/oracle/repo
+ExecStart=/bin/bash %h/oracle/repo/scripts/index.sh -w 10
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

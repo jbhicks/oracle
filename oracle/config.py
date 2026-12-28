@@ -1,0 +1,98 @@
+"""Paths and tunables. Everything lives under ORACLE_HOME (C:\\Oracle on Windows, ~/oracle on Linux)."""
+import os
+import sys
+from pathlib import Path
+
+IS_WIN = sys.platform.startswith("win")
+HOME = Path(os.environ.get("ORACLE_HOME") or (r"C:\Oracle" if IS_WIN else Path.home() / "oracle"))
+REPO = Path(__file__).resolve().parent.parent
+CORPUS = HOME / "corpus"
+REFERENCE = REPO / "reference"   # vetted critical numbers; indexed first, pinned in answers
+INDEX = HOME / "index"
+LOGS = HOME / "logs"
+MODELS = HOME / "models"
+DB_PATH = INDEX / "oracle.db"
+LANCE_PATH = INDEX / "vectors"
+
+# Chunking: about 500-800 tokens with 10-15% overlap. Tokens are estimated as chars/4.
+CHUNK_TARGET_TOKENS = int(os.environ.get("ORACLE_CHUNK_TARGET", 560))
+CHUNK_MAX_TOKENS = int(os.environ.get("ORACLE_CHUNK_MAX", 760))
+CHUNK_OVERLAP = float(os.environ.get("ORACLE_CHUNK_OVERLAP", 0.12))
+MIN_SECTION_TOKENS = 120   # smaller sections are merged into the next one
+MIN_DOC_WORDS = 25         # skip stubs, redirects, asset pages
+
+# Embedder: bge-small-en-v1.5 (384-d) served by llama.cpp's llama-server on the GPU (Vulkan),
+# with a CPU fallback (fastembed, same model). Model
+# window is 512 tokens; the title, heading and first ~300 tokens of each chunk are embedded (1200 chars:
+# about 200 chunks/s on the Radeon 8060S vs 120/s at 1700), the full chunk text goes to the keyword index.
+EMBED_MODEL_FILE = Path(os.environ.get("ORACLE_EMBED_GGUF", MODELS / "embed" / "bge-small-en-v1.5-f16.gguf"))
+EMBED_MODEL_URL = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-f16.gguf"
+EMBED_NAME = "bge-small-en-v1.5"
+EMBED_DIM = 384
+EMBED_PORT = int(os.environ.get("ORACLE_EMBED_PORT", 8091))
+EMBED_MAX_CHARS = int(os.environ.get("ORACLE_EMBED_MAX_CHARS", 1200))
+EMBED_BATCH = 32
+EMBED_PARALLEL = 4
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+
+# Per-source embedding policy. Everything is keyword-indexed unless skipped.
+# vectors: all | lead | none | skip
+#   lead = only the first chunk of each article is embedded (every chunk still goes into FTS)
+#   none = keyword index only, no vectors
+#   skip = do not index at all (the file stays on disk and remains browsable in kiwix)
+EMBED_POLICY = {
+    "wp-all-nopic": "skip",   # stays downloaded for kiwix; top-articles ZIM covers common topics in the index
+    "wp-top-nopic": "lead",   # 878k articles: vector on the lead chunk, every chunk in the keyword index
+    "wikisource": "lead",     # 858k primary texts: lead vector per text, all chunks keyword-indexed
+    "wiktionary": "none",
+}
+
+# Source ids listed here are indexed first (ahead of the rest of the same-tier queue).
+INDEX_FIRST = ["wikimed"]
+
+# Chat model server (OpenAI-compatible). Default is Lemonade; set ORACLE_LLM_URL to any /v1
+# base URL with ORACLE_LLM_BACKEND=openai for a plain OpenAI server (e.g. strixite).
+LLM_BASE_URL = os.environ.get("ORACLE_LLM_URL", "http://127.0.0.1:13305/api/v1")
+LEMONADE_URL = LLM_BASE_URL  # legacy alias; prefer LLM_BASE_URL
+LLM_IS_LEMONADE = os.environ.get("ORACLE_LLM_BACKEND", "lemonade") == "lemonade"
+LLM_CTX_TOKENS = int(os.environ.get("ORACLE_LLM_CTX", 4096))
+
+_LLM_KEY: dict = {}
+
+
+def llm_headers() -> dict:
+    """Authorization header for the chat backend, if it needs one.
+
+    Lemonade keys (LEMONADE_API_KEY, $ORACLE_HOME/local/lemonade_api_key.txt) belong to
+    Lemonade only and are never sent to another backend. Any backend accepts an explicit
+    ORACLE_LLM_KEY. No key -> no header.
+    """
+    if not LLM_IS_LEMONADE:
+        key = (os.environ.get("ORACLE_LLM_KEY") or "").strip()
+        return {"Authorization": f"Bearer {key}"} if key else {}
+    key = _LLM_KEY.get("v")
+    if key is None:
+        key = (os.environ.get("ORACLE_LLM_KEY") or os.environ.get("LEMONADE_API_KEY") or "").strip()
+        if not key:
+            try:
+                p = HOME / "local" / "lemonade_api_key.txt"
+                if p.exists():
+                    key = p.read_text(encoding="utf-8").strip()
+            except OSError:
+                key = ""
+        _LLM_KEY["v"] = key
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+# Local chat models the web UI can switch between: Lemonade model_name -> display label.
+# An explicit pick loads that model (Lemonade keeps one LLM in memory at a time); no pick
+# keeps the current behaviour of using whatever is already loaded.
+LLM_MODELS = {
+    "Qwen4-35B-A3B-Uncensored-Q4_K_M": "Qwen4 35B A3B Uncensored",
+}
+KIWIX_URL = os.environ.get("ORACLE_KIWIX_URL", "http://127.0.0.1:8085")
+WEB_PORT = int(os.environ.get("ORACLE_WEB_PORT", 8090))
+
+
+def ensure_dirs():
+    for d in (INDEX, LOGS, MODELS / "embed"):
+        d.mkdir(parents=True, exist_ok=True)
