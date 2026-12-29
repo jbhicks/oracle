@@ -93,7 +93,9 @@ def _load_state():
 
 
 def _save_state(state):
-    _state_path().write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
+    p = _state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
 
 
 def main():

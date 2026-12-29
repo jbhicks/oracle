@@ -70,6 +70,21 @@ Strix Halo iGPU. It publishes an OpenAI-compatible API on `127.0.0.1:5300`
 by the `oracle-web.service.d/strixite.conf` drop-in
 (`ORACLE_LLM_BACKEND=openai`, `ORACLE_LLM_URL=http://127.0.0.1:5300/v1`).
 
+> **Running scripts by hand needs the same env vars.** The drop-in only applies
+> to the `oracle-web` systemd unit. Running `scripts/battery.sh`, `scripts/ask.sh`
+> or `python -m oracle.*` from a plain shell without these variables makes them
+> fall back to the built-in default (Lemonade on `127.0.0.1:13305`) and fail with
+> connection errors if Lemonade is stopped:
+>
+> ```bash
+> export ORACLE_LLM_BACKEND=openai ORACLE_LLM_URL=http://127.0.0.1:5300/v1 ORACLE_LLM_CTX=131072
+> ```
+>
+> Also avoid running a full `--llm` battery alongside other heavy jobs (indexing,
+> other large prompts): retrieval caches and answers can use several GB of RAM,
+> and strixite refuses K/V growth rather than breach its prompt-cache RAM margin
+> (`MemAvailable` below `--prompt-cache-ram-margin-gib`).
+
 Quadlet's own `[Install]` does **not** auto-start on user systemd (the generator
 symlink is evaluated after `default.target` has already started on boot), so
 `strixite-autostart.service` is a real `Wants=` unit that pulls `strixite.service`
