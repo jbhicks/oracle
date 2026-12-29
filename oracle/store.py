@@ -6,6 +6,7 @@ side never committed (a crash mid-batch) is deleted, which makes ingest safely r
 from __future__ import annotations
 
 import sqlite3
+import sys
 import threading
 import time
 
@@ -144,6 +145,38 @@ class Store:
         return rows, n
 
 
+def compact_vectors() -> int:
+    """Compact small lancedb fragments created by incremental indexing.
+
+    Every indexing batch appends a fragment; lancedb warns once fragments get
+    small and numerous ("Table has N small fragments... Run optimize() to
+    compact fragments"). t.optimize() merges them and prunes old versions past
+    LanceDB's default window. Run ONLY with the indexer stopped.
+    """
+    t0 = time.time()
+    st = Store(readonly=True, cleanup=False)
+    if st.tbl is None:
+        print("no lance 'chunks' table found", file=sys.stderr)
+        return 2
+    print(f"compacting {st.tbl.name} fragments (takes a few minutes on large tables)...", flush=True)
+    st.tbl.optimize()
+    release_pool_memory()
+    print(f"optimize() finished in {time.time() - t0:.0f}s", flush=True)
+    return 0
+
+
+def _cli(argv=None) -> int:
+    import argparse
+    p = argparse.ArgumentParser(description="Vector store maintenance")
+    p.add_argument("--compact", action="store_true",
+                   help="compact lancedb fragments (stop the indexer first)")
+    a = p.parse_args(argv)
+    if not a.compact:
+        p.print_help()
+        return 2
+    return compact_vectors()
+
+
 # ---------- standalone keyword pass (used by Store and by parallel retrieval) ----------
 
 _DF_CACHE: dict = {}
@@ -195,3 +228,7 @@ def fts_keyword(con, q: str, k: int = 40, common_df: float = 0.05):
     return con.execute(
         "SELECT rowid, bm25(chunks_fts, 4.0, 2.0, 1.0) AS s FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY s LIMIT ?",
         (expr, k)).fetchall()
+
+
+if __name__ == "__main__":
+    sys.exit(_cli())

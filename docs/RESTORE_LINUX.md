@@ -398,6 +398,20 @@ prove the pipeline, then let the downloader/indexer run.
 Kiwix is started by the watchdog unit below. The raw `scripts/serve.sh` also
 works for a foreground test.
 
+Maintenance — vector fragments: every indexing batch appends a small lancedb
+fragment, and lancedb logs `Table has N small fragments ... Run optimize()`
+once they pile up. With the **indexer stopped**, merge them with:
+
+```bash
+cd "$ORACLE_HOME/repo"
+"$ORACLE_HOME/venv/bin/python" -m oracle.store --compact
+```
+
+On a large vector store this rewrites tens of GB and takes several minutes.
+Vector search is a flat cosine scan (`Store.vector` builds no ANN index), so
+compacting tidies file overhead but does not make retrieval sub-second on a
+30M+ chunk index.
+
 ## Phase 7 - systemd user units
 
 The repo ships [deploy/systemd/](../deploy/systemd/) user units for the
