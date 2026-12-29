@@ -16,7 +16,7 @@ from pathlib import Path
 import requests
 
 from . import config, reference
-from .store import Store, fts_keyword
+from .store import Store, fts_keyword, release_pool_memory
 
 SYSTEM = (
     "You are Oracle, an offline emergency reference assistant. Answer ONLY from the numbered sources provided. "
@@ -228,6 +228,7 @@ def retrieve(q: str, k=5, st: Store | None = None, emb=None):
         c["prov"] = provs[sid]
     diag["pinned"] = [p["heading"] for p in pins]
     diag["panic"] = panic
+    release_pool_memory()  # hand lancedb's ~4 GB temp buffers back before the model call
     return out, diag
 
 

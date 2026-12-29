@@ -33,6 +33,29 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 
 
+def release_pool_memory() -> None:
+    """Return PyArrow's pooled temporary buffers (and glibc's free arenas) to the OS.
+
+    Measured on 31M chunks: a single retrieve() leaves ~4.4 GB sitting in PyArrow's
+    default memory pool inside the calling process (RSS 4,714 MB -> 281 MB once
+    released, ~220 ms). Left unreleased it eats the machine's free-RAM margin and
+    makes memory-guarding model servers refuse requests. Data returned by queries
+    has already been materialised into Python objects, so this is safe. Never
+    raises: a memory-release helper must not break a query.
+    """
+    try:
+        pa.default_memory_pool().release_unused()
+    except Exception:
+        pass
+    try:
+        import sys
+        if sys.platform.startswith("linux"):
+            import ctypes
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
 class Store:
     def __init__(self, readonly=False, cleanup=None):
         config.ensure_dirs()
