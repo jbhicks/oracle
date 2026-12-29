@@ -1,5 +1,6 @@
-"""Check downloaded library PDFs (manifest/books.csv): they open, have pages, and are not marked
-distribution-restricted. Restricted files are moved to $ORACLE_HOME/local/quarantine/ with --quarantine.
+"""Check downloaded library PDFs (manifest/books.csv + PDF rows in manifest/sources.csv):
+they open, have pages, and are not marked distribution-restricted.
+Restricted files are moved to $ORACLE_HOME/local/quarantine/ with --quarantine.
 
     python -m oracle.verify_books [--quarantine] [--only ID]
 Report: $ORACLE_HOME/logs/verify_books.csv (id, status, pages, text_chars, note)
@@ -13,13 +14,17 @@ import shutil
 
 from . import config
 
+# Match explicit restricted markers only. A negative lookahead on
+# "distribution restriction: (?!approved...)" false-positives on OCR covers such
+# as "'Approved for public release", "Approved for public relase", "Aproved for...",
+# or "This manual is approved for public release". Distribution statement A is public.
+# "DESTRUCTION NOTICE" is standard boilerplate on public-release Army PDFs too.
 RESTRICTED = re.compile(
-    r"distribution\s+(is\s+)?authorized\s+to\s+(u\.?\s?s\.?\s+)?(government|gov't|dod|department|agencies)"
+    r"distribution\s+(?:is\s+)?authorized\s+to\s+(?:u\.?\s?s\.?\s+)?(?:gov\w*|gov't|dod|department|agencies)"
     r"|distribution\s+statement\s+[b-f]\b"
-    r"|for\s+official\s+use\s+only"
-    r"|not\s+releasable\s+to"
-    r"|destruction\s+notice"
-    r"|distribution\s+restriction:\s*(?!approved\s+for\s+public\s+release)\S",
+    r"|distribution\s+restriction\s+[b-f]\b"
+    r"|for\s+official\s+(?:government\s+)?use\s+only"
+    r"|not\s+releasable\s+to",
     re.I,
 )
 
@@ -47,15 +52,21 @@ def main():
     ap.add_argument("--quarantine", action="store_true")
     ap.add_argument("--only")
     a = ap.parse_args()
-    man = config.REPO / "manifest" / "books.csv"
+    mans = [config.REPO / "manifest" / "books.csv", config.REPO / "manifest" / "sources.csv"]
+    rows: list[dict] = []
+    for man in mans:
+        if not man.exists():
+            continue
+        with open(man, newline="", encoding="utf-8") as fh:
+            rows.extend(r for r in csv.DictReader(fh) if (r.get("filename") or "").lower().endswith(".pdf"))
     out = config.LOGS / "verify_books.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     counts: dict[str, int] = {}
     qdir = config.HOME / "local" / "quarantine"
-    with open(man, newline="", encoding="utf-8") as fh, open(out, "w", newline="", encoding="utf-8") as fo:
+    with open(out, "w", newline="", encoding="utf-8") as fo:
         w = csv.writer(fo)
         w.writerow(["id", "status", "pages", "text_chars", "note"])
-        for r in csv.DictReader(fh):
+        for r in rows:
             if a.only and r["id"] != a.only:
                 continue
             p = config.CORPUS / r["category"] / r["filename"]
