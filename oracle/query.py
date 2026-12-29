@@ -682,7 +682,7 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
             }
             if should_stop and should_stop():
                 return
-            acc, usage, tok_s = [], None, None
+            acc, usage, tok_s, finish_reason, stream_err = [], None, None, None, None
             filt = _ThinkFilter()
             sniff = _RefusalSniffer()
             with requests.post(f"{config.LEMONADE_URL}/chat/completions", timeout=(15, 600),
@@ -692,7 +692,17 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                 if should_stop and should_stop():
                     r.close()
                     return
-                r.raise_for_status()
+                if r.status_code >= 400:
+                    # Keep the server's own reason (e.g. strixite's K/V-growth refusal) in
+                    # the message; raise_for_status alone would show only the HTTP status.
+                    detail = ""
+                    try:
+                        j = r.json()
+                        e = j.get("error") or j
+                        detail = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
+                    except Exception:
+                        detail = (r.text or "")[:300]
+                    raise RuntimeError(f"{r.status_code} from model server: {detail or r.reason}")
                 # llama-server sends "Content-Type: text/event-stream" with no charset;
                 # requests then assumes ISO-8859-1 and mojibakes the UTF-8 tokens.
                 r.encoding = "utf-8"
@@ -714,6 +724,13 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                             chunk = json.loads(data)
                         except json.JSONDecodeError:
                             continue
+                        if not isinstance(chunk, dict):
+                            continue
+                        if chunk.get("error"):
+                            e = chunk["error"]
+                            msg = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
+                            stream_err = msg or str(e)
+                            break
                         if chunk.get("usage"):
                             usage = chunk["usage"]
                         tm = chunk.get("timings") or {}
@@ -722,6 +739,8 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                         choices = chunk.get("choices") or []
                         if not choices:
                             continue
+                        if choices[0].get("finish_reason"):
+                            finish_reason = choices[0]["finish_reason"]
                         delta = choices[0].get("delta") or {}
                         piece = delta.get("content") or ""
                         if not piece:
@@ -752,9 +771,18 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                 if out:
                     acc.append(out)
                     yield {"event": "token", "text": out}
+            if stream_err:
+                yield {"event": "error", "error": f"The model failed: {stream_err}"}
+                return
             text = sniff.text if sniff.refusal else "".join(acc).strip()
             if not text:
-                yield {"event": "error", "error": "The model returned an empty answer. Try again."}
+                if finish_reason == "length":
+                    why = "hit its output limit before writing an answer"
+                elif finish_reason and finish_reason != "error":
+                    why = f"stopped ({finish_reason}) without writing an answer"
+                else:
+                    why = "failed or closed the stream without an error message"
+                yield {"event": "error", "error": f"The model {why}. Try again."}
                 return
             if sniff.refusal and attempt == 1:
                 # the answer opens with the not-covered template: before showing it, retrieve once
