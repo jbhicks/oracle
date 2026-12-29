@@ -515,9 +515,11 @@ The deep LLM gate runs the served model through the multi-turn scenarios:
 "$ORACLE_HOME/venv/bin/python" -m oracle.battery --llm --all
 ```
 
-As of 2026-12-29 the 5-bit strixite default passes CORE 18/18; the `--llm --all`
-deep battery is the remaining quality check before the model is considered
-fully vetted (on the old Lemonade path the same gate was pending for Qwen4).
+As of 2026-12-29 the 5-bit strixite default passes CORE 18/18 and `--llm --all`
+(30/30 entries pass, including both expected-fail entries; 0 failed), run on
+strixite with `ORACLE_LLM_BACKEND=openai ORACLE_LLM_URL=http://127.0.0.1:5300/v1`.
+That clears the repo's Qwen4 battery gate. Re-run it after any model change
+(weights, quantisation, abliteration): keyword checks only catch what they assert.
 
 Smoke the UI and a cited answer:
 
