@@ -154,7 +154,7 @@ python3 -m venv "$ORACLE_HOME/venv"
 the distro build deps (`libzim-dev`, `zlib1g-dev`, `meson`, `ninja-build`) or use
 a wheel from PyPI.
 
-## Phase 5 — embedder + Lemonade
+## Phase 5 — embedder + inference server
 
 ### 5a. Embedder (`llama-server` on 8091)
 
@@ -178,10 +178,70 @@ downloads `bge-small-en-v1.5-f16.gguf` to `$ORACLE_HOME/models/embed/` on first
 use (`ORACLE_EMBED_GGUF` overrides the path). The CPU fallback is `fastembed`,
 same model, and is slower; keep the GPU path.
 
-### 5b. Lemonade server
+### 5b. strixite inference server (the current default)
 
-Install the Linux package for the **2026.50.5 or newer** release (Qwen4 needs
-2026.50.5+):
+The Oracle's default LLM is **strixite**: a podman Quadlet container running
+Qwen4-35B-A3B-Uncensored (5-bit experts) on the Strix Halo iGPU, publishing an
+OpenAI-compatible API on `127.0.0.1:5300` (`/health`, `/v1/models`,
+`/v1/chat/completions`). The repo ships everything needed in
+[deploy/systemd/](../deploy/systemd/): `strixite.container` (the Quadlet),
+`strixite-autostart.service` (a real `Wants=` unit — Quadlet's own `[Install]`
+does not fire on user systemd), and the
+`oracle-web.service.d/strixite.conf` drop-in that points oracle-web at it.
+
+The weights are the `strixw` conversion of the Qwen4 checkpoint (conversion
+steps in [HYDRATION.md](HYDRATION.md), "Example: strixite on AMD Strix Halo").
+Put them under `$ORACLE_HOME/models/strix-infer/` so the container sees them at
+`/models`:
+
+```
+$ORACLE_HOME/models/strix-infer/converted/Qwen4-35B-A3B-Uncensored.q5/weights.strixw
+$ORACLE_HOME/models/strix-infer/converted/Qwen4-35B-A3B-Uncensored.ngram-s4/ngram.table
+```
+
+Install and start (adjust the `Volume=` host path in `strixite.container` if
+your `ORACLE_HOME` differs):
+
+```bash
+mkdir -p ~/.config/containers/systemd
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite.container" ~/.config/containers/systemd/
+
+mkdir -p ~/.config/systemd/user
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite-autostart.service" ~/.config/systemd/user/
+cp -r "$ORACLE_HOME/repo/deploy/systemd/oracle-web.service.d" ~/.config/systemd/user/
+
+systemctl --user daemon-reload
+systemctl --user enable --now strixite-autostart.service
+```
+
+Verify before moving on:
+
+```bash
+curl -s http://127.0.0.1:5300/health
+curl -s http://127.0.0.1:5300/v1/models
+```
+
+Tuning notes (all live in `strixite.container`):
+
+- `--capacity 131072` (one 128k slot) is the tuned value for this 62 GiB
+  machine sharing the GPU with the desktop. At 262k the KV cache had no growth
+  headroom and strixite refused K/V expansion; halving the context fixed it.
+  `--low-memory adapt` lets strixite lower its own allocation floor when free
+  RAM is tight instead of refusing to start (it turns back on automatically
+  when ~10 GiB are available).
+- `--prompt-cache-ram-margin-gib 8` and `--prompt-cache-disk-free-gib 105`
+  keep the project's 100 GB free-disk floor intact while the prompt cache
+  spills to disk.
+- Exit status 4 means the startup memory check refused. Free RAM, then
+  `systemctl --user restart strixite`; `journalctl --user -u strixite` shows
+  why.
+
+### 5c. Lemonade (fallback; also the Windows path)
+
+Lemonade is the fallback inference server and the original Windows path. It
+serves Qwen3.6-35B-A3B (the pre-strixite default) and can serve Qwen4
+uncensored through llama.cpp. Install the Linux package for the **2026.50.5 or
+newer** release (Qwen4 needs 2026.50.5+):
 
 ```bash
 # Debian/Ubuntu (check the current asset name on the release page)
@@ -251,10 +311,11 @@ curl -s http://127.0.0.1:13305/api/v1/health | jq '{version, model_loaded}'
 curl -s http://127.0.0.1:13305/api/v1/models | jq -r '.data[].id'
 ```
 
-### 5c. Optional: Qwen4 uncensored (do not make it the default yet)
+### 5d. Optional: Qwen4 uncensored on Lemonade
 
-The uncensored model is an owner-requested extra. It is **not** vetted for
-veterinary/medical figures; the Oracle stays on the 3.6 until the deep battery
+Only needed if you serve Qwen4 through Lemonade — the strixite path in 5b
+already runs the same model natively. On the Lemonade path it is an
+owner-requested extra that was **not** made the default until the deep battery
 passes. Pull it with the REST body (the CLI can auto-detect the projector, but
 the explicit form is unambiguous):
 
@@ -324,17 +385,27 @@ works for a foreground test.
 
 ## Phase 7 - systemd user units
 
-The repo ships [deploy/systemd/](../deploy/systemd/) user units for the four
-long-running pieces (see [its README](../deploy/systemd/README.md)).
-They assume `ORACLE_HOME=~/oracle`; edit the `Environment=`/paths if yours is
-different. The units call `/bin/bash` explicitly, so they do not depend on the
-checkout's executable bit.
+The repo ships [deploy/systemd/](../deploy/systemd/) user units for the
+long-running pieces (see [its README](../deploy/systemd/README.md)): the
+`oracle-*` services plus the strixite Quadlet, its autostart wrapper and the
+oracle-web drop-in. They assume `ORACLE_HOME=~/oracle`; edit the
+`Environment=`/`Volume=`/paths if yours is different. The units call
+`/bin/bash` explicitly, so they do not depend on the checkout's executable bit.
 
 ```bash
+# Oracle user services + the strixite wiring for oracle-web
 mkdir -p ~/.config/systemd/user
-cp "$ORACLE_HOME/repo/deploy/systemd/"*.service ~/.config/systemd/user/
+cp "$ORACLE_HOME/repo/deploy/systemd/"oracle-*.service ~/.config/systemd/user/
+cp -r "$ORACLE_HOME/repo/deploy/systemd/oracle-web.service.d" ~/.config/systemd/user/
+
+# strixite inference server (Quadlet has its own directory)
+mkdir -p ~/.config/containers/systemd
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite.container" ~/.config/containers/systemd/
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite-autostart.service" ~/.config/systemd/user/
+
 systemctl --user daemon-reload
-systemctl --user enable --now oracle-index.service oracle-kiwix.service oracle-web.service
+systemctl --user enable --now strixite-autostart.service \
+  oracle-index.service oracle-kiwix.service oracle-web.service
 sudo loginctl enable-linger "$USER"    # start at boot, before/without a login
 ```
 
@@ -347,7 +418,8 @@ python3 -m venv "$ORACLE_HOME/openwebui/venv"
 systemctl --user enable --now oracle-openwebui.service
 ```
 
-Lemonade's `lemond` is a **system** service and stays separate:
+If you serve through Lemonade instead of strixite (fallback/Windows path), its
+`lemond` is a **system** service and stays separate:
 
 ```bash
 sudo systemctl enable --now lemond
@@ -356,14 +428,17 @@ sudo systemctl enable --now lemond
 Check them:
 
 ```bash
-systemctl --user --no-pager --lines=0 status oracle-web oracle-openwebui oracle-kiwix oracle-index
+systemctl --user --no-pager --lines=0 status strixite oracle-web oracle-openwebui oracle-kiwix oracle-index
+journalctl --user -u strixite -f
 journalctl --user -u oracle-web -f
 ```
 
 ## Phase 8 — LAN exposure
 
-Lemonade binds `0.0.0.0`; everything else stays loopback-only. Allow 13305 only
-from the current LAN subnet (replace `192.168.1.0/24` after a DHCP change):
+strixite and all four Oracle services bind `127.0.0.1` (the project's bind
+rule); LAN clients reach them through an SSH tunnel. If you serve through
+Lemonade instead (5c), it binds `0.0.0.0`; allow 13305 only from the current
+LAN subnet (replace `192.168.1.0/24` after a DHCP change):
 
 ```bash
 # ufw (Ubuntu)
@@ -405,15 +480,15 @@ cd "$ORACLE_HOME/repo"
 "$ORACLE_HOME/venv/bin/python" -m oracle.refcheck         # 0 CHANGED; 403s expected
 ```
 
-Before making Qwen4 the Oracle default, run the deep gate:
+The deep LLM gate runs the served model through the multi-turn scenarios:
 
 ```bash
 "$ORACLE_HOME/venv/bin/python" -m oracle.battery --llm --all
 ```
 
-Only if it passes every vetted figure should `config.LLM_MODELS` and the web
-picker be changed to the uncensored model. Until then the 3.6 is the Oracle
-default. The Qwen4 gate is still pending as of 2026-12-05.
+As of 2026-12-29 the 5-bit strixite default passes CORE 18/18; the `--llm --all`
+deep battery is the remaining quality check before the model is considered
+fully vetted (on the old Lemonade path the same gate was pending for Qwen4).
 
 Smoke the UI and a cited answer:
 
@@ -450,20 +525,22 @@ needed on Linux.
 
 | Symptom | Check |
 |---|---|
+| `strixite` exits with status 4 | Startup memory check refused — weights + KV don't fit. Free RAM, then `systemctl --user restart strixite`; `--low-memory adapt` lowers the allocation floor automatically. Check `journalctl --user -u strixite`. |
+| oracle-web answers show the model offline | The `oracle-web.service.d/strixite.conf` drop-in is missing, or strixite is down: `curl -s http://127.0.0.1:5300/health`, then `systemctl --user restart oracle-web`. |
 | `lemond` sees no models / model load fails with a path error | `ProtectHome=yes`; `models_dir` must be `/srv/lemonade/models` or a drop-in `BindReadOnlyPaths=`. Check `journalctl -u lemond`. |
 | 13305 returns 401 | An `ORACLE_LLM_KEY`/`LEMONADE_API_KEY` or `local/lemonade_api_key.txt` is set; remove it or send the header. |
 | 8091 down / indexer idle | Set `ORACLE_LLAMA_SERVER` or install llama.cpp under `$ORACLE_HOME/tools/llama.cpp`; read `logs/embed-server.log`; the GGUF downloads to `models/embed/` on first use. |
 | Qwen4 load fails | Needs Lemonade 2026.50.5+ and llama.cpp with `qwen4exp`; use `--reasoning off`; on Vulkan do not `-ot` the PLE; on ROCm use `-ot per_layer_token_embd=ROCm0`. |
 | Model answers are empty | Qwen4 is thinking and the output budget ran out; set `--reasoning off` (or a larger `max_tokens`). |
 | Index looks empty after copying | Copy `index/oracle.db` and `index/vectors/` with the indexer stopped; run with `--reindex`/`-r` and check `scripts/index.sh -s`. |
-| `scripts/doctor.sh` fails on ports | Start `lemond` and the user units first; the doctor is a post-start check. |
+| `scripts/doctor.sh` fails on ports | Start strixite (and `lemond` on the fallback path) and the user units first; the doctor is a post-start check. |
 | Disk below 100 GB | The project's hard floor; delete old models/logs or expand the disk before continuing. |
 
 ## Appendix — exact values
 
 ### Qwen4 pull body
 
-See Phase 5c. The repo is
+See Phase 5d. The repo is
 `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`, main `Q4_K_M` (33.5 GB) and
 `mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf` (0.84 GB).
 
@@ -492,11 +569,13 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 
 | Unit | Port | What it runs |
 |---|---|---|
+| `strixite.service` (Quadlet) | 5300 | strixite container — Qwen4-35B-A3B-Uncensored, 5-bit |
+| `strixite-autostart.service` | — | pulls Quadlet `strixite.service` into login autostart |
 | `oracle-web.service` | 8090 | `oracle.web` |
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
-| `lemond.service` (system) | 13305 | Lemonade |
+| `lemond.service` (system, fallback) | 13305 | Lemonade |
 
 ### Restore checklist
 
@@ -505,12 +584,15 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 - [ ] small state archive restored (or accepted as unnecessary)
 - [ ] venv created and `requirements.txt` installed
 - [ ] standalone `llama-server` under `tools/llama.cpp` (or `ORACLE_LLAMA_SERVER`)
-- [ ] Lemonade 2026.50.5+ installed, `lemond` up, models in `/srv/lemonade/models`
-- [ ] Qwen3.6 pulled; health/models OK
+- [ ] strixite weights converted (`strixw`) and under `$ORACLE_HOME/models/strix-infer`
+- [ ] strixite Quadlet + autostart installed; `127.0.0.1:5300/health` OK
+- [ ] oracle-web pointed at strixite (`oracle-web.service.d/strixite.conf`)
+- [ ] (fallback path) Lemonade 2026.50.5+ installed, `lemond` up, models in `/srv/lemonade/models`
+- [ ] (fallback path) Qwen3.6 pulled; health/models OK
 - [ ] reference re-indexed; corpus/index running
-- [ ] four user units enabled + linger; Lemonade enabled
-- [ ] firewall allows 13305 only from the LAN subnet
+- [ ] user units + strixite autostart enabled + linger
+- [ ] (fallback path) firewall allows 13305 only from the LAN subnet
 - [ ] `scripts/doctor.sh --strict` passes
 - [ ] CORE battery 18/18; refcheck 0 CHANGED
-- [ ] Qwen4 deep gate run before changing the Oracle default
+- [ ] Qwen4 deep gate (`battery --llm --all`) run and recorded
 - [ ] sleep masked; UMA/VRAM confirmed

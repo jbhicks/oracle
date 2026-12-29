@@ -1,0 +1,36 @@
+[Unit]
+Description=strixite (Qwen4-35B-A3B-Uncensored 5-bit on Strix Halo)
+# Exit 4: the startup memory check refused - restarting would load the weights again only to refuse again.
+# (Quadlet maps RestartPreventExitStatus via the [Service] section below.)
+
+[Container]
+Image=ghcr.io/shawnshekari/strixite:v0.8.0
+ContainerName=strixite
+AddDevice=/dev/kfd
+AddDevice=/dev/dri
+PodmanArgs=--group-add keep-groups
+SeccompProfile=unconfined
+SecurityLabelDisable=true
+# Loopback only per oracle/repo/AGENTS.md ("bind every server to 127.0.0.1"). Container binds
+# 0.0.0.0 internally so podman's port-forward reaches it; only host loopback is published.
+PublishPort=127.0.0.1:5300:5300
+# Weights live under $ORACLE_HOME/models/strix-infer (the strixw conversion of
+# Qwen4-35B-A3B-Uncensored, 5-bit experts). Adjust the host path if yours differs.
+Volume=%h/models/strix-infer:/models
+# 62 GiB machine (BIOS UMA carveout 512 MiB) sharing the GPU with the desktop:
+# one slot at 128k (halved from 262k on 2026-12-29 to give KV-cache growth headroom;
+# the desktop + page cache kept MemAvailable at the 8 GiB RAM margin and strixite
+# refused K/V growth), and prompt-cache disk writes never leave less than 105 GB free
+# on / (AGENTS.md 100 GB floor). --low-memory adapt lets strixite lower its own
+# allocation floor when free RAM is tight instead of refusing to start.
+Exec=--weights /models/converted/Qwen4-35B-A3B-Uncensored.q5/weights.strixw --ngram /models/converted/Qwen4-35B-A3B-Uncensored.ngram-s4/ngram.table --vision on --capacity 131072 --total-slots 1 --ngram-cache-rows 8388608 --prompt-cache-dir /models/prompt-cache --prompt-cache-gib 24 --prompt-cache-disk-free-gib 105 --prompt-cache-ram-margin-gib 8 --low-memory adapt --host 0.0.0.0
+
+[Service]
+Restart=on-failure
+RestartSec=15
+RestartPreventExitStatus=4
+TimeoutStartSec=600
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

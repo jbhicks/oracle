@@ -1,0 +1,17 @@
+# Autostart wrapper for the Quadlet-generated strixite.service.
+# Quadlet's [Install] puts a symlink under /run/user/.../systemd/generator/default.target.wants,
+# which user systemd evaluates after default.target has already started on boot.
+# A real unit file with Wants= is parsed before default.target's transaction, so it pulls
+# strixite.service reliably on every login/boot without any ExecStart systemctl hacks.
+[Unit]
+Description=Pull Quadlet strixite.service into login autostart
+Wants=strixite.service
+After=strixite.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/true
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target

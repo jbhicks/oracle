@@ -199,7 +199,19 @@ def check_llm() -> None:
         return
     health = _json(base + "/health")
     if health is None:
-        add(FAIL, "lemonade", f"no 200 from {base}/health")
+        # Lemonade is not answering. The live Linux host serves through
+        # strixite (OpenAI-compatible, 127.0.0.1:5300); probe it so a bare
+        # doctor run reports the truth instead of failing on the wrong server.
+        strix = _json("http://127.0.0.1:5300/v1/models")
+        ids = (strix or {}).get("data", []) if isinstance(strix, dict) else []
+        ids = sorted(m.get("id") for m in ids if isinstance(m, dict) and m.get("id"))
+        if ids:
+            add(PASS, "llm server",
+                f"strixite at http://127.0.0.1:5300/v1 ({', '.join(ids)}); "
+                "Lemonade is down — set ORACLE_LLM_BACKEND=openai and "
+                "ORACLE_LLM_URL=http://127.0.0.1:5300/v1 to make it the default")
+        else:
+            add(FAIL, "lemonade", f"no 200 from {base}/health")
         return
     add(PASS, "lemonade", f"version {health.get('version', '?')}")
 

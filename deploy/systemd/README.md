@@ -3,10 +3,12 @@
 These are **user** units (not system units). `%h` expands to the login user's
 home directory, so they assume `ORACLE_HOME=$HOME/oracle`. If your `ORACLE_HOME`
 is `/srv/oracle` or another path, edit `Environment=ORACLE_HOME=` and the
-`ExecStart=` paths in each unit before installing.
+`ExecStart=` / `Volume=` paths in each unit before installing.
 
 | Unit | Port | Process |
 |---|---|---|
+| `strixite.container` (Quadlet) | 5300 | strixite inference server (Qwen4-35B-A3B-Uncensored, 5-bit) — generates `strixite.service` |
+| `strixite-autostart.service` | — | pulls the Quadlet `strixite.service` into login autostart |
 | `oracle-web.service` | 8090 | `scripts/webd.sh` (waits for the index, then `python -m oracle.web`) |
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
@@ -14,38 +16,79 @@ is `/srv/oracle` or another path, edit `Environment=ORACLE_HOME=` and the
 
 ## Install
 
+The `oracle-*.service` units go in `~/.config/systemd/user/`. The strixite
+inference server is a **Quadlet** container, which lives in a *different*
+directory (`~/.config/containers/systemd/`), plus an autostart wrapper and an
+`oracle-web` drop-in:
+
 ```bash
+# Oracle user units
 mkdir -p ~/.config/systemd/user
-cp "$ORACLE_HOME/repo/deploy/systemd/"*.service ~/.config/systemd/user/
+cp "$ORACLE_HOME/repo/deploy/systemd/"oracle-*.service ~/.config/systemd/user/
+
+# oracle-web -> strixite wiring (ORACLE_LLM_URL / ORACLE_LLM_BACKEND / ORACLE_LLM_CTX)
+mkdir -p ~/.config/systemd/user/oracle-web.service.d
+cp "$ORACLE_HOME/repo/deploy/systemd/oracle-web.service.d/"*.conf \
+   ~/.config/systemd/user/oracle-web.service.d/
+
+# strixite inference server (Quadlet has its own directory)
+mkdir -p ~/.config/containers/systemd
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite.container" ~/.config/containers/systemd/
+
+# autostart wrapper (Quadlet's own [Install] does not fire on user systemd)
+cp "$ORACLE_HOME/repo/deploy/systemd/strixite-autostart.service" ~/.config/systemd/user/
+
 systemctl --user daemon-reload
-systemctl --user enable --now oracle-index.service oracle-kiwix.service \
-  oracle-web.service oracle-openwebui.service
+systemctl --user enable --now strixite-autostart.service \
+  oracle-index.service oracle-kiwix.service oracle-web.service oracle-openwebui.service
 sudo loginctl enable-linger "$USER"
 ```
 
 `enable-linger` is what makes the user units start at boot without an interactive
 login. Without it, they start when you log in.
 
+> `strixite.container` mounts `~/models/strix-infer` as `/models` and expects the
+> converted weights there (`converted/Qwen4-35B-A3B-Uncensored.q5/weights.strixw`
+> plus the `.ngram-s4` n-gram table). See [docs/HYDRATION.md](../../docs/HYDRATION.md)
+> for where those come from. Adjust the `Volume=` host path if yours differs.
+
 ## Logs and status
 
 ```bash
-systemctl --user --no-pager --lines=0 status oracle-web oracle-openwebui oracle-kiwix oracle-index
+systemctl --user --no-pager --lines=0 status \
+  strixite oracle-web oracle-openwebui oracle-kiwix oracle-index
+journalctl --user -u strixite -f
 journalctl --user -u oracle-web -f
-journalctl --user -u oracle-index -f
 ```
 
-## Lemonade is separate
+## Inference server: strixite (or Lemonade)
 
-Lemonade's `.deb`/`.rpm` installs a **system** service (`lemond`), not a user
-unit:
+The live Linux host serves chat through **strixite**, a podman Quadlet container
+(`strixite.container`) running Qwen4-35B-A3B-Uncensored (5-bit experts) on the
+Strix Halo iGPU. It publishes an OpenAI-compatible API on `127.0.0.1:5300`
+(`/v1/models`, `/v1/chat/completions`, `/health`). `oracle-web` is pointed at it
+by the `oracle-web.service.d/strixite.conf` drop-in
+(`ORACLE_LLM_BACKEND=openai`, `ORACLE_LLM_URL=http://127.0.0.1:5300/v1`).
+
+Quadlet's own `[Install]` does **not** auto-start on user systemd (the generator
+symlink is evaluated after `default.target` has already started on boot), so
+`strixite-autostart.service` is a real `Wants=` unit that pulls `strixite.service`
+in reliably on every login.
+
+**Lemonade is the fallback and the Windows path.** Its `.deb`/`.rpm` installs a
+**system** service (`lemond`), not a user unit, on `127.0.0.1:13305`:
 
 ```bash
 sudo systemctl enable --now lemond
 sudo systemctl status lemond
 ```
 
-The Oracle web UI starts fine before Lemonade; the stats strip and answers show
-offline until `lemond` is up.
+To revert the Linux host to Lemonade: `systemctl --user stop strixite`, remove
+the `oracle-web.service.d/strixite.conf` drop-in, `systemctl --user
+daemon-reload`, re-enable the Lemonade service (`lemonade-load.service` on this
+host, or `lemond`), then `systemctl --user restart oracle-web.service`. The
+Oracle web UI starts fine before either server is up; the stats strip and answers
+just show offline until the inference server answers.
 
 ## Why no `After=network-online.target`
 

@@ -30,15 +30,15 @@ the Linux ones. For where all the data comes from, see [docs/HYDRATION.md](docs/
 | [docs/PLANNED.md](docs/PLANNED.md) | Sources not yet automated (maps, field guides, models) |
 | [docs/HYDRATION.md](docs/HYDRATION.md) | Where data, models and indexes come from — rebuild from this repo alone |
 | [docs/RESTORE_LINUX.md](docs/RESTORE_LINUX.md) | Step-by-step runbook to rebuild on a fresh Linux install |
-| [deploy/systemd/README.md](deploy/systemd/README.md) | systemd user units (web, Open WebUI, kiwix, indexer) |
+| [deploy/systemd/README.md](deploy/systemd/README.md) | systemd user units + the strixite Quadlet (web, Open WebUI, kiwix, indexer, inference server) |
 | [reference/critical-numbers.md](reference/critical-numbers.md) | Vetted first-aid/water/dosage figures with primary-source URLs |
 
 ## How it works
 
 | Layer | Choice |
 |---|---|
-| Inference server | [Lemonade](https://lemonade-server.ai) over llama.cpp (Vulkan on Windows, ROCm on Linux) |
-| Chat model | Any OpenAI-compatible model Lemonade serves; the picker list is `LLM_MODELS` in `oracle/config.py` |
+| Inference server | [strixite](https://github.com/shawnshekari/strixite) podman Quadlet on Linux (OpenAI API on `127.0.0.1:5300`); [Lemonade](https://lemonade-server.ai) over llama.cpp on Windows |
+| Chat model | Qwen4-35B-A3B-Uncensored (5-bit) served by strixite; the picker list is `LLM_MODELS` in `oracle/config.py` |
 | Library reader | [Kiwix](https://kiwix.org) (`kiwix-serve`) over ZIM files: browsable with no AI |
 | Retrieval (RAG) | `oracle/` Python package: SQLite FTS5 (BM25) + LanceDB vectors, fused with reciprocal-rank fusion |
 | Embeddings | `bge-small-en-v1.5` (384-d) on the GPU via `llama-server --embedding`, CPU fallback through fastembed |
@@ -62,7 +62,7 @@ question ──► BM25 top 40 + vector top 40
   reciprocal-rank fusion (+ provenance weights, VERIFIED pins)
       │
       ▼
-  top passages ──► Lemonade chat model ──► answer with [n] citations
+  top passages ──► chat model (strixite) ──► answer with [n] citations
 ```
 
 Every answer cites its source and page. When no passage matches, Oracle says
@@ -115,7 +115,7 @@ All data lives under `ORACLE_HOME`, never inside the repo:
 ```
 $ORACLE_HOME/corpus/<category>/   downloaded ZIMs and PDFs (medical, survival, repair, ...)
 $ORACLE_HOME/logs/               download.log, index.log, service logs
-$ORACLE_HOME/models/             embedder GGUF (LLM weights live in Lemonade's cache)
+$ORACLE_HOME/models/             embedder GGUF (strixite weights: models/strix-infer/)
 $ORACLE_HOME/index/              oracle.db (chunks + FTS5) and vectors/ (LanceDB)
 $ORACLE_HOME/venv/               Python venv for oracle/
 $ORACLE_HOME/tools/              portable kiwix-tools (and optional llama.cpp)
@@ -167,15 +167,18 @@ first, and can be re-indexed on its own with `scripts/index.sh -r`.
 
 | Port | Bind | Service |
 |---|---|---|
-| 13305 | `0.0.0.0` (LAN, no key by default) | Lemonade REST/OpenAI API |
+| 5300 | `127.0.0.1` | strixite inference server (OpenAI API; default on Linux) |
+| 13305 | `0.0.0.0` (LAN, no key by default) | Lemonade REST/OpenAI API (fallback / Windows) |
 | 8090 | `127.0.0.1` | Oracle web UI (`oracle.web`) |
 | 8091 | `127.0.0.1` | Embedder (`llama-server --embedding`) |
 | 8095 | `127.0.0.1` | Open WebUI |
 | 8085 | `127.0.0.1` | kiwix-serve |
 
 On Linux the long-running pieces are systemd **user** units in
-`deploy/systemd/`; see [its README](deploy/systemd/README.md). The indexer is
-deliberately not autostarted (it is heavy); start it by hand after login.
+`deploy/systemd/`; the inference server (strixite) is a Quadlet container unit
+shipped alongside them, with an autostart wrapper and an oracle-web drop-in —
+see [its README](deploy/systemd/README.md). The indexer is deliberately not
+autostarted (it is heavy); start it by hand after login.
 
 ## Restore, move or rebuild
 
@@ -184,26 +187,32 @@ from public sources is [docs/HYDRATION.md](docs/HYDRATION.md). Short version:
 
 ```bash
 git clone https://github.com/jbhicks/oracle.git ~/oracle/repo && cd ~/oracle/repo && ./bootstrap.sh
-scripts/backup.sh --restore /path/to/oracle-state-....tar.gz   # small state: local lists, Open WebUI DB, Lemonade configs
+scripts/backup.sh --restore /path/to/oracle-state-....tar.gz   # small state: local lists, Open WebUI DB, model configs
 scripts/index.sh -w 10 -b                                      # corpus from the manifests, index rebuilt
-cp deploy/systemd/*.service ~/.config/systemd/user/ && systemctl --user daemon-reload
-systemctl --user enable --now oracle-index oracle-kiwix oracle-web oracle-openwebui
+# user units + the strixite inference server (full install in deploy/systemd/README.md)
+mkdir -p ~/.config/systemd/user ~/.config/containers/systemd
+cp deploy/systemd/oracle-*.service deploy/systemd/strixite-autostart.service ~/.config/systemd/user/
+cp -r deploy/systemd/oracle-web.service.d ~/.config/systemd/user/
+cp deploy/systemd/strixite.container ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user enable --now strixite-autostart oracle-index oracle-kiwix oracle-web oracle-openwebui
 sudo loginctl enable-linger "$USER"
 scripts/doctor.sh --strict
 ```
 
-The corpus re-downloads from the manifests and the LLM weights re-pull with
-Lemonade. `scripts/backup.sh` captures the small non-git state; corpus, index and
-models are opt-in.
+The corpus re-downloads from the manifests; the chat weights are the `strixw`
+conversion of the Qwen4 checkpoint (see [docs/HYDRATION.md](docs/HYDRATION.md))
+and the embedder GGUF downloads on first use. `scripts/backup.sh` captures the
+small non-git state; corpus, index and models are opt-in.
 
 ## Portability rules
 
 - Paths come from `ORACLE_HOME`; scripts never hard-code `C:\`.
-- Cross-platform tools only: Lemonade or llama.cpp, kiwix-serve, Python, aria2.
+- Cross-platform tools only: strixite or Lemonade/llama.cpp, kiwix-serve, Python, aria2.
 - WSL is not used. Windows runs natively; Linux is a native dual boot / install.
 - The manifest is the single source of truth for both script families.
-- Every server binds to `127.0.0.1` except the Lemonade API, which can be
-  exposed to the local subnet (`13305`) by firewall rule only.
+- Every server binds to `127.0.0.1` except the Lemonade API (the fallback
+  path), which can be exposed to the local subnet (`13305`) by firewall rule only.
 
 ## Roadmap and considered ideas
 

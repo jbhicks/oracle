@@ -23,7 +23,7 @@ huge opt-in archives.
 | ARRL band chart | small | only offered as an image |
 | CAWST, WEDC, ATTRA, FAO field guides | about 3 GB | free downloads but per-document pages; confirm license and add to `books.csv` by hand |
 | Hesperian books | - | personal-use only: kept in `$ORACLE_HOME/local/extra_sources.csv` (gitignored), never in the repo manifest |
-| Models (GGUF) | 50 GB core | pulled through Lemonade or Hugging Face, stored in `$ORACLE_HOME/models` |
+| Models (GGUF) | 50 GB core | chat weights: `strixw` conversion for strixite (Linux default, `~/models/strix-infer/`) or GGUF via Lemonade/Hugging Face (fallback); embedder GGUF in `$ORACLE_HOME/models` |
 
 ## Library ([manifest/books.csv](../manifest/books.csv))
 
