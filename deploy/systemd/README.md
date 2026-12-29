@@ -90,6 +90,20 @@ symlink is evaluated after `default.target` has already started on boot), so
 `strixite-autostart.service` is a real `Wants=` unit that pulls `strixite.service`
 in reliably on every login.
 
+> **Boot stall when `network-online.target` never activates (e.g. Omarchy default):**
+> Quadlet adds `Wants=`/`After=` on `podman-user-wait-network-online.service` (a
+> user unit shipped by podman that loops until system `network-online.target` is
+> active). If `NetworkManager-wait-online.service` is disabled, that target never
+> becomes active, so `strixite.service` waits the full **90 s timeout** before
+> starting (and holds `default.target` with it). strixite binds loopback only and
+> loads local weights — it does not need internet. Fix (user-level, reversible):
+>
+> ```bash
+> systemctl --user mask podman-user-wait-network-online.service
+> systemctl --user daemon-reload
+> # revert: systemctl --user unmask podman-user-wait-network-online.service
+> ```
+
 **Lemonade is the fallback and the Windows path.** Its `.deb`/`.rpm` installs a
 **system** service (`lemond`), not a user unit, on `127.0.0.1:13305`:
 
