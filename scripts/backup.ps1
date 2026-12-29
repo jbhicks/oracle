@@ -1,6 +1,6 @@
 # Oracle state backup/restore. Linux twin: scripts/backup.sh
 # Usage:
-#   .\scripts\backup.ps1                         # small archive: local/, openwebui/data, Lemonade configs
+#   .\scripts\backup.ps1                         # small archive: local/, openwebui/data, Lemonade configs (+ strixite/oracle-web configs on Linux)
 #   .\scripts\backup.ps1 -WithIndex              # also the RAG index (100+ GB)
 #   .\scripts\backup.ps1 -WithCorpus             # also the corpus (270+ GB)
 #   .\scripts\backup.ps1 -List FILE

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Oracle state backup/restore. Windows twin: scripts/backup.ps1
 # Usage:
-#   scripts/backup.sh                         # small archive: local/, openwebui/data, Lemonade configs
+#   scripts/backup.sh                         # small archive: local/, openwebui/data, Lemonade + strixite/oracle-web configs
 #   scripts/backup.sh --with-index            # also the RAG index (100+ GB)
 #   scripts/backup.sh --with-corpus           # also the corpus (270+ GB)
 #   scripts/backup.sh --list  FILE

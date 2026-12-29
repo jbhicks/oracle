@@ -7,7 +7,8 @@ Usage:
 
 The default archive is deliberately small: it holds state that is not in git and
 not cheaply re-downloadable -- local/ personal lists, the Open WebUI data
-directory, and the Lemonade JSON configs -- plus a RESTORE.txt manifest. The
+directory, and the Lemonade JSON configs -- plus the strixite Quadlet/autostart
+and oracle-web drop-in configs on Linux, and a RESTORE.txt manifest. The
 corpus, index and model files are opt-in because they are large.
 """
 from __future__ import annotations
@@ -102,6 +103,40 @@ def _add_lemonade(tar: tarfile.TarFile) -> list[Path]:
     return found
 
 
+def _strixite_sources() -> list[tuple[Path, str]]:
+    """(source file, archive-relative path under strixite-config/) for strixite + oracle-web wiring.
+
+    The chat server on Linux is a podman Quadlet, not a package config, so without
+    this a small state backup would not save the inference-server configuration.
+    """
+    home = Path.home()
+    out: list[tuple[Path, str]] = []
+    qdir = home / ".config" / "containers" / "systemd"
+    if qdir.is_dir():
+        for f in sorted(qdir.glob("strixite*.container")):
+            out.append((f, f"strixite-config/containers-systemd/{f.name}"))
+    udir = home / ".config" / "systemd" / "user"
+    svc = udir / "strixite-autostart.service"
+    if svc.is_file():
+        out.append((svc, "strixite-config/user-systemd/strixite-autostart.service"))
+    drop = udir / "oracle-web.service.d"
+    if drop.is_dir():
+        for f in sorted(drop.glob("*.conf")):
+            out.append((f, f"strixite-config/oracle-web.service.d/{f.name}"))
+    return out
+
+
+def _add_strixite(tar: tarfile.TarFile) -> list[Path]:
+    found: list[Path] = []
+    for src, arc in _strixite_sources():
+        try:
+            tar.add(src, arcname=arc)
+            found.append(src)
+        except OSError:
+            continue
+    return found
+
+
 def _commit() -> str:
     git = shutil.which("git")
     if not git:
@@ -130,6 +165,9 @@ def _write_restore_txt(tar: tarfile.TarFile, included: list[str]) -> None:
         "The lemonade-config/ directory is not extracted to ORACLE_HOME by the\n"
         "restore command on purpose: copy its JSONs to the Lemonade config dir\n"
         "(~/.config/lemonade or /var/lib/lemonade).\n"
+        "The strixite-config/ directory is likewise kept aside: copy\n"
+        "containers-systemd/*.container to ~/.config/containers/systemd/, and\n"
+        "user-systemd/* + oracle-web.service.d/ to ~/.config/systemd/user/.\n"
         "Then re-pull models, start the indexer, and run scripts/doctor.sh.\n"
     )
     data = body.encode("utf-8")
@@ -177,6 +215,9 @@ def backup(args) -> int:
         lem = _add_lemonade(tar)
         if lem:
             included.append("lemonade-config")
+        stx = _add_strixite(tar)
+        if stx:
+            included.append("strixite-config")
         _write_restore_txt(tar, included)
 
     print(f"wrote {archive} ({_human(archive.stat().st_size)})")
@@ -215,21 +256,30 @@ def restore(file: str, target: str | None) -> int:
     with tarfile.open(p, "r:*") as tar:
         members = tar.getmembers()
         lemon = [m for m in members if m.name.startswith(("lemonade-config/", "lemonade-config-system/"))]
-        data = [m for m in members if m not in lemon]
+        stx = [m for m in members if m.name.startswith("strixite-config/")]
+        special = set(id(m) for m in lemon + stx)
+        data = [m for m in members if id(m) not in special]
         try:
             tar.extractall(path=dest, members=data, filter="data")
         except TypeError:  # Python < 3.12
             tar.extractall(path=dest, members=data)
-        # Keep Lemonade configs beside the restore, not in ORACLE_HOME, so they
+        # Keep server configs beside the restore, not in ORACLE_HOME, so they
         # cannot be mistaken for Oracle data. The operator copies them.
         try:
-            tar.extractall(path=dest, members=lemon, filter="data")
+            tar.extractall(path=dest, members=lemon + stx, filter="data")
         except TypeError:
-            tar.extractall(path=dest, members=lemon)
+            tar.extractall(path=dest, members=lemon + stx)
     print(f"restored {len(data)} members to {dest}")
     if lemon:
         print(f"Lemonade configs are in {dest}/lemonade-config*; copy the JSONs to "
               "~/.config/lemonade or /var/lib/lemonade, then restart Lemonade.")
+    if stx:
+        print(f"strixite/oracle-web configs are in {dest}/strixite-config; copy:\n"
+              "  containers-systemd/*.container -> ~/.config/containers/systemd/\n"
+              "  user-systemd/* -> ~/.config/systemd/user/\n"
+              "  oracle-web.service.d/ -> ~/.config/systemd/user/ (as oracle-web.service.d/)\n"
+              "then run: systemctl --user daemon-reload && systemctl --user enable --now "
+              "strixite-autostart.service && systemctl --user restart oracle-web.service")
     print("next: re-pull/re-download models and corpus as needed, start the indexer, "
           "then run scripts/doctor.sh")
     return 0

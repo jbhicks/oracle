@@ -36,7 +36,8 @@ Windows baseline and exact versions are recorded in your own
    ```
 
    It contains `local/` (personal lists and audit files), `reference/`,
-   `manifest/`, the Open WebUI `data/` database, and the Lemonade JSON configs.
+   `manifest/`, the Open WebUI `data/` database, and the Lemonade JSON configs
+   (plus `strixite-config/` when run on a strixite host).
    It does **not** include the 270 GB corpus or 109 GB index unless you pass
    `--with-corpus` / `--with-index`. The default also excludes
    `local/quarantine/` (distribution-restricted PDFs), BIOS packages under
@@ -133,6 +134,20 @@ install keeps its config (system service: `/var/lib/lemonade`; user install:
 sudo install -d -o lemonade -g lemonade /var/lib/lemonade   # system service only
 sudo cp "$ORACLE_HOME/lemonade-config/"*.json /var/lib/lemonade/
 ```
+
+If `strixite-config/` is in the archive (created on a strixite host), install it
+instead of (or alongside) Lemonade:
+
+```bash
+sudo install -d ~/.config/containers/systemd ~/.config/systemd/user/oracle-web.service.d
+cp "$ORACLE_HOME/strixite-config/containers-systemd/"*.container ~/.config/containers/systemd/
+cp "$ORACLE_HOME/strixite-config/user-systemd/"* ~/.config/systemd/user/
+cp -r "$ORACLE_HOME/strixite-config/oracle-web.service.d/." ~/.config/systemd/user/oracle-web.service.d/
+systemctl --user daemon-reload
+```
+
+`strixite-config/oracle-web.service.d/` may also hold non-strixite drop-ins, so
+only copy what belongs to the inference server you plan to run.
 
 If you did **not** make a backup, the repo already contains `reference/` and
 `manifest/`; the only lost state is `local/` (personal source lists) and the
