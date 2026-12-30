@@ -25,6 +25,11 @@ from .store import Store
 LOG = None
 NEXT = [0]  # next chunk id, owned by the main thread
 _MANIFEST_CACHE: dict = {}
+# Rows per writer job for whole-file (pdf/md) sources. One job per file means q/wq hold whole
+# files: a 545k-chunk part is ~0.8 GB of float32 vectors, and several in the pipeline at once is
+# what saturated RAM on 2026-12-30 (oomd then killed the desktop cgroup, server + indexer together).
+# Bounded batches keep the pipeline at ~100 MB regardless of source size.
+MD_BATCH = 16384
 
 
 def _manifest_row(p: Path) -> dict:
@@ -103,6 +108,19 @@ def register(st: Store, sid, p: Path, tier):
         return _register(st, sid, p, tier)
 
 
+def _clear_source(st: Store, sid):
+    """Drop every chunk of one source (sqlite + FTS + lance vectors); True if any existed."""
+    ids = [r[0] for r in st.db.execute("SELECT id FROM chunks WHERE source=?", (sid,))]
+    if not ids:
+        return False
+    st.db.execute("INSERT INTO chunks_fts(chunks_fts, rowid, title, heading, text) "
+                  "SELECT 'delete', id, title, heading, text FROM chunks WHERE source=?", (sid,))
+    st.db.execute("DELETE FROM chunks WHERE source=?", (sid,))
+    if st.tbl is not None:
+        st.tbl.delete(f"id >= {min(ids)} AND id <= {max(ids)}")
+    return True
+
+
 def _register(st: Store, sid, p: Path, tier):
     s = p.stat()
     row = st.db.execute("SELECT size, mtime, status FROM sources WHERE id=?", (sid,)).fetchone()
@@ -113,13 +131,14 @@ def _register(st: Store, sid, p: Path, tier):
                                name=man.get("name") or "")
     if row and (row[0] != s.st_size or abs(row[1] - s.st_mtime) > 2):
         log(f"CHANGED {sid}: re-indexing")
-        ids = [r[0] for r in st.db.execute("SELECT id FROM chunks WHERE source=?", (sid,))]
-        if ids:
-            st.db.execute("INSERT INTO chunks_fts(chunks_fts, rowid, title, heading, text) "
-                          "SELECT 'delete', id, title, heading, text FROM chunks WHERE source=?", (sid,))
-            st.db.execute("DELETE FROM chunks WHERE source=?", (sid,))
-            if st.tbl is not None:
-                st.tbl.delete(f"id >= {min(ids)} AND id <= {max(ids)}")
+        _clear_source(st, sid)
+        st.db.execute("DELETE FROM sources WHERE id=?", (sid,))
+        row = None
+    elif row and row[2] == "pending" and _clear_source(st, sid):
+        # Interrupted whole-file (pdf/md) source: batched commits can leave chunks behind while
+        # the source is still 'pending' (the job was killed mid-embed). Clear them so the re-index
+        # adds the full file exactly once instead of duplicating the committed batches.
+        log(f"RESUME {sid}: cleared partial chunks, re-indexing")
         st.db.execute("DELETE FROM sources WHERE id=?", (sid,))
         row = None
     if policy == "skip":
@@ -241,10 +260,21 @@ def index_source(st: Store, writer: Writer, sid, p: Path, deadline):
         doc = extract.md_doc(p) if kind == "md" else extract.pdf_doc(p)
         rows = [(next_id + i, sid, doc.title, h, doc.path, pg, t, 1 if policy != "none" else 0)
                 for i, (h, pg, t) in enumerate(chunk.chunk_blocks(doc.blocks))]
-        writer.put((rows, emb_indices(rows, [0] if rows else []), sid,
-                      dict(status="done", cursor=1, total=1, n_docs=1, n_chunks=len(rows))))
-        NEXT[0] = next_id + len(rows)
-        return len(rows), True
+        # Dispatch in bounded batches (MD_BATCH rows), never the whole file as one job — see
+        # MD_BATCH above. "lead" embeds only the file's first chunk, so it rides the first batch.
+        n = len(rows)
+        seen = 0
+        for i in range(0, n, MD_BATCH):
+            batch = rows[i:i + MD_BATCH]
+            ei = set(emb_indices(batch, [0] if i == 0 else []))
+            batch = [r[:7] + (1 if k in ei else 0,) for k, r in enumerate(batch)]
+            seen += len(batch)
+            upd = dict(n_chunks=seen, n_docs=1)
+            if i + MD_BATCH >= n:
+                upd.update(status="done", cursor=1, total=1)
+            writer.put((batch, sorted(ei), sid, upd))  # put() raises writer.err if the writer died
+        NEXT[0] = next_id + n
+        return n, True
 
     total = extract.zim_entry_count(p)
     writer.put(([], [], sid, dict(total=total, status="indexing")))

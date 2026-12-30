@@ -10,6 +10,18 @@ while getopts "t:o:w:H:bsr" o; do case $o in
   s) exec "$PY" -m oracle.ingest --status;; r) exec "$PY" -m oracle.ingest --ref;; *) exit 2;; esac; done
 A=(-m oracle.ingest --tier "$TIER" --watch "$WATCH" --hours "$HOURS"); [ -n "$ONLY" ] && A+=(--only "$ONLY")
 if [ $BG = 1 ]; then
-  cd "$REPO" && nohup "$PY" "${A[@]}" > "$ORACLE_HOME/logs/index.out" 2>&1 &
-  echo "Indexer started in background (pid $!). Progress: logs/index.log or scripts/index.sh -s"
+  # Own systemd-run scope. The 2026-12-30 OOM killed the desktop cgroup that hosted the OpenCode
+  # server; the indexer ran as its child and died with it. A scope lands as a sibling under
+  # app.slice, so it survives the caller's cgroup being killed (oomd still weighs it by its own
+  # pressure). Plain nohup where systemd-run is missing. Windows twin: Start-Process already
+  # detaches, and there is no oomd there — no wrapper needed (see scripts/index.ps1).
+  if command -v systemd-run >/dev/null 2>&1; then
+    unit="oracle-index-$(date +%s)"
+    cd "$REPO" && nohup systemd-run --user --scope --quiet --collect --unit="$unit" \
+      --working-directory="$REPO" "$PY" "${A[@]}" > "$ORACLE_HOME/logs/index.out" 2>&1 &
+    echo "Indexer started in background (scope $unit). Progress: logs/index.log or scripts/index.sh -s"
+  else
+    cd "$REPO" && nohup "$PY" "${A[@]}" > "$ORACLE_HOME/logs/index.out" 2>&1 &
+    echo "Indexer started in background (pid $!). Progress: logs/index.log or scripts/index.sh -s"
+  fi
 else cd "$REPO" && exec "$PY" "${A[@]}"; fi
