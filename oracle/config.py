@@ -70,6 +70,14 @@ LEMONADE_URL = LLM_BASE_URL  # legacy alias; prefer LLM_BASE_URL
 LLM_IS_LEMONADE = os.environ.get("ORACLE_LLM_BACKEND", "lemonade") == "lemonade"
 LLM_CTX_TOKENS = int(os.environ.get("ORACLE_LLM_CTX", 4096))
 
+# Conversation history budget — ONE knob for both layers: the web page trims the
+# thread client-side (MAXTURNS/MAXCHARS are injected from here at startup) and
+# query._clean_history re-checks server-side for non-browser clients. The client
+# value must stay <= the server value so the server never silently re-trims what
+# the browser already sent.
+HISTORY_MAX_TURNS = int(os.environ.get("ORACLE_HISTORY_MAX_TURNS", 12))
+HISTORY_MAX_CHARS = int(os.environ.get("ORACLE_HISTORY_MAX_CHARS", 6000))
+
 _LLM_KEY: dict = {}
 
 

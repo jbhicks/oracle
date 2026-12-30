@@ -61,6 +61,9 @@ class Store:
     def __init__(self, readonly=False, cleanup=None):
         config.ensure_dirs()
         self.db = sqlite3.connect(config.DB_PATH, timeout=60, check_same_thread=False)
+        # Writer-side serialization for the indexer: ingest.py's Writer thread, the main
+        # indexer and the reference indexer hold this across multi-statement write
+        # transactions. The web UI opens a read-only Store and never takes it.
         self.lock = threading.RLock()
         self.db.executescript(SCHEMA)
         # CREATE TABLE IF NOT EXISTS cannot extend an existing table: migrate in place

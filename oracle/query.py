@@ -395,8 +395,12 @@ def _label(c, i):
     return f"[{i}] {c['title']} | {c['heading']} ({c['source']}, {loc}){tag}"
 
 
-def _clean_history(history, max_turns=16, max_chars=6000):
-    """Keep a well-formed, bounded conversation history: user/assistant roles, newest wins."""
+def _clean_history(history, max_turns=config.HISTORY_MAX_TURNS, max_chars=config.HISTORY_MAX_CHARS):
+    """Keep a well-formed, bounded conversation history: user/assistant roles, newest wins.
+
+    The budget is ONE config knob shared with the web UI's client-side trim (injected
+    into the page as MAXTURNS/MAXCHARS), so the two layers cannot drift apart.
+    """
     out = []
     for m in history or []:
         if not isinstance(m, dict):
@@ -591,9 +595,6 @@ def _sources_event(q, chunks, diag):
 
 
 class _ThinkFilter:
-
-
-
     """Hold back streamed tokens that belong to a <think>…</think> block."""
 
     def __init__(self):
@@ -634,6 +635,132 @@ class _ThinkFilter:
         return text
 
 
+def _chat_round(q, chunks, diag, ctx, history, model, should_stop, on_upstream):
+    """One completion round: build the prompt, stream it, hold back <think> blocks.
+
+    Yields the "model" and "token" events. Returns None when the caller stopped the
+    stream or it failed (an error event was already yielded); otherwise a dict with
+    text, refusal, usage, tok_s and max_out for iter_answer to finish with.
+    """
+    prompt, max_out = build_prompt(q, chunks, ctx, MAX_OUT_TOKENS, history=history,
+                                   panic=bool(diag.get("panic")))
+    yield {"event": "model", "model": model, "max_tokens": max_out}
+    body = {
+        "model": model, "temperature": 0.2, "max_tokens": max_out, "stream": True,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    if should_stop and should_stop():
+        return None
+    acc, usage, tok_s, finish_reason, stream_err = [], None, None, None, None
+    filt = _ThinkFilter()
+    sniff = _RefusalSniffer()
+    with requests.post(f"{config.LEMONADE_URL}/chat/completions", timeout=(15, 600),
+                       json=body, stream=True, headers=config.llm_headers()) as r:
+        if on_upstream:
+            on_upstream(r)
+        if should_stop and should_stop():
+            r.close()
+            return None
+        if r.status_code >= 400:
+            # Keep the server's own reason (e.g. strixite's K/V-growth refusal) in
+            # the message; raise_for_status alone would show only the HTTP status.
+            detail = ""
+            try:
+                j = r.json()
+                e = j.get("error") or j
+                detail = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
+            except Exception:
+                detail = (r.text or "")[:300]
+            raise RuntimeError(f"{r.status_code} from model server: {detail or r.reason}")
+        # llama-server sends "Content-Type: text/event-stream" with no charset;
+        # requests then assumes ISO-8859-1 and mojibakes the UTF-8 tokens.
+        r.encoding = "utf-8"
+        try:
+            for line in r.iter_lines(decode_unicode=True):
+                if should_stop and should_stop():
+                    return None
+                if not line:
+                    continue
+                if line.startswith("data:"):
+                    data = line[5:].strip()
+                elif line.lstrip().startswith("{"):
+                    data = line.strip()
+                else:
+                    continue
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    e = chunk["error"]
+                    msg = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
+                    stream_err = msg or str(e)
+                    break
+                if chunk.get("usage"):
+                    usage = chunk["usage"]
+                tm = chunk.get("timings") or {}
+                if tm.get("predicted_per_second"):
+                    tok_s = round(tm["predicted_per_second"], 1)
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                if choices[0].get("finish_reason"):
+                    finish_reason = choices[0]["finish_reason"]
+                delta = choices[0].get("delta") or {}
+                piece = delta.get("content") or ""
+                if not piece:
+                    continue
+                visible = filt.feed(piece)
+                if visible:
+                    out = sniff.feed(visible)
+                    if out:
+                        acc.append(out)
+                        yield {"event": "token", "text": out}
+        except (requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ConnectionError,
+                requests.exceptions.RequestException, OSError) as e:
+            if should_stop and should_stop():
+                return None
+            yield {"event": "error", "error": f"The model failed: {e}"}
+            return None
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
+    if should_stop and should_stop():
+        return None
+    tail = filt.flush()
+    if tail:
+        out = sniff.feed(tail)
+        if out:
+            acc.append(out)
+            yield {"event": "token", "text": out}
+    if stream_err:
+        yield {"event": "error", "error": f"The model failed: {stream_err}"}
+        return None
+    text = sniff.text if sniff.refusal else "".join(acc).strip()
+    if not text:
+        if finish_reason == "length":
+            why = "hit its output limit before writing an answer"
+        elif finish_reason and finish_reason != "error":
+            why = f"stopped ({finish_reason}) without writing an answer"
+        else:
+            why = "failed or closed the stream without an error message"
+        yield {"event": "error", "error": f"The model {why}. Try again."}
+        return None
+    return {"text": text, "refusal": sniff.refusal, "usage": usage, "tok_s": tok_s,
+            "max_out": max_out}
+
+
 def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                 should_stop=None, on_upstream=None, model=None):
     """Yield event dicts for the web UI: sources, then model, token, and done (or error).
@@ -655,12 +782,7 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
     except Exception as e:
         yield {"event": "error", "error": f"Library search failed: {e}"}
         return
-    sources = [{"n": i, "pinned": bool(c.get("pinned")),
-                **{x: c[x] for x in ("source", "title", "heading", "path", "page", "url", "prov")},
-                "score": c.get("score"),
-                "snippet": " ".join((c.get("text") or "").split())[:700]}
-               for i, c in enumerate(chunks, 1)]
-    yield {"event": "sources", "question": q, "sources": sources, "diagnostics": diag}
+    yield _sources_event(q, chunks, diag)
     if not chunks:
         yield {"event": "done", "answer": NOT_COVERED + " (no matching passages in the index)", "model": None}
         return
@@ -670,122 +792,11 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
     try:
         model, ctx = pick_model(model)
         for attempt in (1, 2):
-            prompt, max_out = build_prompt(q, chunks, ctx, MAX_OUT_TOKENS, history=history,
-                                           panic=bool(diag.get("panic")))
-            yield {"event": "model", "model": model, "max_tokens": max_out}
-            body = {
-                "model": model, "temperature": 0.2, "max_tokens": max_out, "stream": True,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "messages": [
-                    {"role": "system", "content": SYSTEM},
-                    {"role": "user", "content": prompt},
-                ],
-            }
-            if should_stop and should_stop():
+            outcome = yield from _chat_round(q, chunks, diag, ctx, history, model,
+                                             should_stop, on_upstream)
+            if outcome is None:  # stopped, or the error event was already yielded
                 return
-            acc, usage, tok_s, finish_reason, stream_err = [], None, None, None, None
-            filt = _ThinkFilter()
-            sniff = _RefusalSniffer()
-            with requests.post(f"{config.LEMONADE_URL}/chat/completions", timeout=(15, 600),
-                               json=body, stream=True, headers=config.llm_headers()) as r:
-                if on_upstream:
-                    on_upstream(r)
-                if should_stop and should_stop():
-                    r.close()
-                    return
-                if r.status_code >= 400:
-                    # Keep the server's own reason (e.g. strixite's K/V-growth refusal) in
-                    # the message; raise_for_status alone would show only the HTTP status.
-                    detail = ""
-                    try:
-                        j = r.json()
-                        e = j.get("error") or j
-                        detail = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
-                    except Exception:
-                        detail = (r.text or "")[:300]
-                    raise RuntimeError(f"{r.status_code} from model server: {detail or r.reason}")
-                # llama-server sends "Content-Type: text/event-stream" with no charset;
-                # requests then assumes ISO-8859-1 and mojibakes the UTF-8 tokens.
-                r.encoding = "utf-8"
-                try:
-                    for line in r.iter_lines(decode_unicode=True):
-                        if should_stop and should_stop():
-                            return
-                        if not line:
-                            continue
-                        if line.startswith("data:"):
-                            data = line[5:].strip()
-                        elif line.lstrip().startswith("{"):
-                            data = line.strip()
-                        else:
-                            continue
-                        if data == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(data)
-                        except json.JSONDecodeError:
-                            continue
-                        if not isinstance(chunk, dict):
-                            continue
-                        if chunk.get("error"):
-                            e = chunk["error"]
-                            msg = (e.get("message") or e.get("type")) if isinstance(e, dict) else str(e)
-                            stream_err = msg or str(e)
-                            break
-                        if chunk.get("usage"):
-                            usage = chunk["usage"]
-                        tm = chunk.get("timings") or {}
-                        if tm.get("predicted_per_second"):
-                            tok_s = round(tm["predicted_per_second"], 1)
-                        choices = chunk.get("choices") or []
-                        if not choices:
-                            continue
-                        if choices[0].get("finish_reason"):
-                            finish_reason = choices[0]["finish_reason"]
-                        delta = choices[0].get("delta") or {}
-                        piece = delta.get("content") or ""
-                        if not piece:
-                            continue
-                        visible = filt.feed(piece)
-                        if visible:
-                            out = sniff.feed(visible)
-                            if out:
-                                acc.append(out)
-                                yield {"event": "token", "text": out}
-                except (requests.exceptions.ChunkedEncodingError,
-                        requests.exceptions.ConnectionError,
-                        requests.exceptions.RequestException, OSError) as e:
-                    if should_stop and should_stop():
-                        return
-                    yield {"event": "error", "error": f"The model failed: {e}"}
-                    return
-                finally:
-                    try:
-                        r.close()
-                    except Exception:
-                        pass
-            if should_stop and should_stop():
-                return
-            tail = filt.flush()
-            if tail:
-                out = sniff.feed(tail)
-                if out:
-                    acc.append(out)
-                    yield {"event": "token", "text": out}
-            if stream_err:
-                yield {"event": "error", "error": f"The model failed: {stream_err}"}
-                return
-            text = sniff.text if sniff.refusal else "".join(acc).strip()
-            if not text:
-                if finish_reason == "length":
-                    why = "hit its output limit before writing an answer"
-                elif finish_reason and finish_reason != "error":
-                    why = f"stopped ({finish_reason}) without writing an answer"
-                else:
-                    why = "failed or closed the stream without an error message"
-                yield {"event": "error", "error": f"The model {why}. Try again."}
-                return
-            if sniff.refusal and attempt == 1:
+            if outcome["refusal"] and attempt == 1:
                 # the answer opens with the not-covered template: before showing it, retrieve once
                 # more with a query expanded from the first round's own top passages
                 try:
@@ -799,21 +810,20 @@ def iter_answer(q: str, k=5, use_llm=True, st=None, emb=None, history=None,
                     retry_diag["expanded_retry"] = True
                     yield _sources_event(q, chunks, retry_diag)
                     continue
-            if sniff.refusal:
+            text = outcome["text"]
+            if outcome["refusal"]:
                 yield {"event": "token", "text": text}
-            ev = {"event": "done", "answer": text, "model": model, "max_tokens": max_out}
-            if usage:
-                ev["usage"] = usage
-            if tok_s:
-                ev["tok_per_s"] = tok_s
+            ev = {"event": "done", "answer": text, "model": model, "max_tokens": outcome["max_out"]}
+            if outcome["usage"]:
+                ev["usage"] = outcome["usage"]
+            if outcome["tok_s"]:
+                ev["tok_per_s"] = outcome["tok_s"]
             yield ev
             return
     except Exception as e:
         if should_stop and should_stop():
             return
         yield {"event": "error", "error": f"The model failed: {e}"}
-
-
 
 
 def render(res) -> str:

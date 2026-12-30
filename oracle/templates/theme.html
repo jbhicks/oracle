@@ -1,0 +1,52 @@
+<script>
+try{var _t=localStorage.getItem('oracle-crt-theme');if(_t==='amber'||_t==='green')document.documentElement.setAttribute('data-theme',_t)}catch(e){}
+</script>
+<style>
+:root{
+  --bg:#070b08;
+  --bg-wash:#122116;
+  --panel:#0c140f;
+  --ink:#d8ffe4;
+  --muted:#7eaa88;
+  --accent:#3dff76;
+  --accent-2:#1a8a3e;
+  --line:rgba(61,255,118,.28);
+  --glow:rgba(61,255,118,.42);
+  --warn:#ffc85a;
+  --warn-bg:rgba(255,200,90,.08);
+  --grid:rgba(61,255,118,.035);
+  --fill:rgba(61,255,118,.08);
+  --font:ui-monospace,"Cascadia Mono","Cascadia Code","Consolas","Lucida Console","Menlo","DejaVu Sans Mono",monospace;
+}
+[data-theme=amber]{
+  --bg:#0c0905;
+  --bg-wash:#1c150a;
+  --panel:#140f08;
+  --ink:#ffe9b8;
+  --muted:#b89050;
+  --accent:#ffb124;
+  --accent-2:#a66c00;
+  --line:rgba(255,177,36,.3);
+  --glow:rgba(255,177,36,.4);
+  --warn:#ff7a45;
+  --warn-bg:rgba(255,122,69,.1);
+  --grid:rgba(255,177,36,.04);
+  --fill:rgba(255,177,36,.09);
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+html{color-scheme:dark}
+body{
+  font:16px/1.55 var(--font);
+  color:var(--ink);
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(ellipse 90% 60% at 50% -10%,var(--bg-wash),transparent 60%),
+    linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:auto, 28px 28px, 28px 28px;
+  letter-spacing:.01em;
+  font-variant-numeric:tabular-nums;
+}
+::selection{background:var(--accent);color:var(--bg)}
+</style>
