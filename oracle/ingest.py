@@ -140,34 +140,77 @@ def _register(st: Store, sid, p: Path, tier):
 
 
 class Writer(threading.Thread):
-    """Embeds and writes batches in the background while the main thread extracts text."""
+    """Pipelined batch writer: one stage embeds ahead while this thread writes SQLite/LanceDB.
+
+    Previously one thread embedded AND committed each batch serially, leaving the GPU idle during
+    every SQLite/Lance commit. The embed stage runs one batch ahead; DB commits still happen in
+    strict FIFO order on this thread (so per-source cursors stay monotonic and every committed
+    `embedded=1` SQLite row has its vector written in the same transaction unit — preserving the
+    Store startup cleanup invariant `id > max(sqlite id)`).
+    """
 
     def __init__(self, st: Store, emb):
         super().__init__(daemon=True)
-        self.st, self.emb, self.q, self.err = st, emb, queue.Queue(maxsize=3), None
+        self.st, self.emb = st, emb
+        self.q = queue.Queue(maxsize=4)      # extracted jobs awaiting embedding
+        self.wq = queue.Queue(maxsize=2)     # embedded jobs awaiting DB commit (bounded RAM)
+        self.err = None
 
-    def run(self):
-        while True:
-            job = self.q.get()
-            if job is None:
-                break
-            try:
+    def _fail(self, e):
+        import traceback
+        log(f"WRITER ERROR: {e!r}\n{traceback.format_exc()}")
+        self.err = e
+
+    def _embed_loop(self):
+        try:
+            while True:
+                job = self.q.get()
+                if job is None:
+                    self.wq.put(None)
+                    return
                 rows, emb_idx, sid, update = job
                 vecs = None
-                if emb_idx:
+                if emb_idx and not self.err:
                     vecs = self.emb.embed([f"{rows[i][2]} | {rows[i][3]}\n{rows[i][6]}" for i in emb_idx])
-                with self.st.lock:
-                    if vecs is not None:
-                        self.st.add_vectors([rows[i][0] for i in emb_idx], vecs)
-                    if rows:
-                        self.st.add_chunks(rows)
-                    self.st.set_source(sid, **update)
-                    self.st.commit()
-            except Exception as e:  # surface to main thread
-                import traceback
-                log(f"WRITER ERROR: {e!r}\n{traceback.format_exc()}")
-                self.err = e
-                break
+                # Propagate embedded jobs (even after an embed error, push the sentinel so run() exits)
+                while True:
+                    try:
+                        self.wq.put((rows, emb_idx, sid, update, vecs), timeout=2)
+                        break
+                    except queue.Full:
+                        if self.err:
+                            self.wq.put(None)
+                            return
+        except Exception as e:  # surface to main thread
+            self._fail(e)
+            try:
+                self.wq.put(None, timeout=2)
+            except queue.Full:
+                pass
+
+    def run(self):
+        et = threading.Thread(target=self._embed_loop, daemon=True)
+        et.start()
+        try:
+            while True:
+                item = self.wq.get()
+                if item is None:
+                    break
+                rows, emb_idx, sid, update, vecs = item
+                if self.err:
+                    continue  # drain remaining items while the error is surfaced
+                try:
+                    with self.st.lock:
+                        if vecs is not None:
+                            self.st.add_vectors([rows[i][0] for i in emb_idx], vecs)
+                        if rows:
+                            self.st.add_chunks(rows)
+                        self.st.set_source(sid, **update)
+                        self.st.commit()
+                except Exception as e:  # surface to main thread
+                    self._fail(e)
+        finally:
+            et.join(timeout=10)
 
     def put(self, job):
         while True:

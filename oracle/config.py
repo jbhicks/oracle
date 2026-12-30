@@ -22,17 +22,21 @@ MIN_SECTION_TOKENS = 120   # smaller sections are merged into the next one
 MIN_DOC_WORDS = 25         # skip stubs, redirects, asset pages
 
 # Embedder: bge-small-en-v1.5 (384-d) served by llama.cpp's llama-server on the GPU (Vulkan),
-# with a CPU fallback (fastembed, same model). Model
-# window is 512 tokens; the title, heading and first ~300 tokens of each chunk are embedded (1200 chars:
-# about 200 chunks/s on the Radeon 8060S vs 120/s at 1700), the full chunk text goes to the keyword index.
+# with a CPU fallback (fastembed, same model). Model window is 512 tokens; the title, heading
+# and first ~300 tokens of each chunk are embedded, while the full chunk text goes to the keyword
+# index. Truncate by TOKENS (EMBED_MAX_TOKENS), not characters alone: math/code text packs 500-780
+# tokens into 1200 chars, and llama-server rejects >512-token inputs with HTTP 400 while cancelling
+# sibling tasks in the same request. EMBED_MAX_CHARS is a cheap pre-trim before tokenizing and the
+# adaptive starting cap when a local tokenizer.json is unavailable.
 EMBED_MODEL_FILE = Path(os.environ.get("ORACLE_EMBED_GGUF", MODELS / "embed" / "bge-small-en-v1.5-f16.gguf"))
 EMBED_MODEL_URL = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-f16.gguf"
 EMBED_NAME = "bge-small-en-v1.5"
 EMBED_DIM = 384
 EMBED_PORT = int(os.environ.get("ORACLE_EMBED_PORT", 8091))
+EMBED_MAX_TOKENS = int(os.environ.get("ORACLE_EMBED_MAX_TOKENS", 300))
 EMBED_MAX_CHARS = int(os.environ.get("ORACLE_EMBED_MAX_CHARS", 1200))
-EMBED_BATCH = 32
-EMBED_PARALLEL = 4
+EMBED_BATCH = int(os.environ.get("ORACLE_EMBED_BATCH", 32))
+EMBED_PARALLEL = int(os.environ.get("ORACLE_EMBED_PARALLEL", 8))
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 # Per-source embedding policy. Everything is keyword-indexed unless skipped.
