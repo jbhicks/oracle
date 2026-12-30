@@ -1,0 +1,23 @@
+[Unit]
+Description=Valhalla routing engine (US OSM tiles, 127.0.0.1:8002)
+
+[Container]
+Image=ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+ContainerName=valhalla
+# Loopback only: routing is for local Oracle/maps users, not exposed to the LAN.
+PublishPort=127.0.0.1:8002:8002
+Volume=%h/oracle/maps/valhalla:/custom_files
+Environment=use_tiles_ignore_pbf=True
+Environment=serve_tiles=True
+Environment=server_threads=8
+# The service opens many fds (epoll per thread); the default 1024 crashes it at startup.
+PodmanArgs=--memory=24g --memory-swap=24g --ulimit nofile=65536:65536
+
+[Service]
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

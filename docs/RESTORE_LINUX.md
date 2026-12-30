@@ -454,6 +454,11 @@ sudo loginctl enable-linger "$USER"    # start at boot, before/without a login
 (go-pmtiles >= 1.31) and a `*.pmtiles` archive in `$ORACLE_HOME/maps/` (the US
 basemap is built per [PLANNED.md](PLANNED.md)); enable it after restoring those.
 
+`valhalla.container` (8002, routing) is optional too: it needs the US Valhalla
+tiles in `$ORACLE_HOME/maps/valhalla/` (built per [PLANNED.md](PLANNED.md), about
+20 GB tiles plus a 20 GB tar) and a `valhalla-autostart.service` wrapper to start
+at login.
+
 Open WebUI is optional. Install its venv **before** enabling its unit; otherwise
 the unit restart-loops while the venv is missing:
 
@@ -626,6 +631,8 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
 | `oracle-maps.service` | 8096 | `pmtiles serve` (optional; US basemap tiles from `$ORACLE_HOME/maps/`) |
+| `valhalla.service` (Quadlet) | 8002 | Valhalla routing engine (optional; US OSM tiles) |
+| `valhalla-autostart.service` | — | pulls the Quadlet `valhalla.service` into login autostart |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
 | `lemond.service` (system, fallback) | 13305 | Lemonade |
 

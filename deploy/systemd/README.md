@@ -13,6 +13,8 @@ is `/srv/oracle` or another path, edit `Environment=ORACLE_HOME=` and the
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
 | `oracle-maps.service` | 8096 | `pmtiles serve` tile server for `$ORACLE_HOME/maps/us.pmtiles` (binary in `$ORACLE_HOME/tools/`) |
+| `valhalla.container` (Quadlet) | 8002 | Valhalla routing engine, US OSM tiles (`$ORACLE_HOME/maps/valhalla`) |
+| `valhalla-autostart.service` | — | pulls the Quadlet `valhalla.service` into login autostart |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
 
 ## Install
@@ -38,9 +40,12 @@ cp "$ORACLE_HOME/repo/deploy/systemd/strixite.container" ~/.config/containers/sy
 
 # autostart wrapper (Quadlet's own [Install] does not fire on user systemd)
 cp "$ORACLE_HOME/repo/deploy/systemd/strixite-autostart.service" ~/.config/systemd/user/
+# valhalla routing engine (Quadlet + autostart wrapper)
+cp "$ORACLE_HOME/repo/deploy/systemd/valhalla.container" ~/.config/containers/systemd/
+cp "$ORACLE_HOME/repo/deploy/systemd/valhalla-autostart.service" ~/.config/systemd/user/
 
 systemctl --user daemon-reload
-systemctl --user enable --now strixite-autostart.service \
+systemctl --user enable --now strixite-autostart.service valhalla-autostart.service \
   oracle-index.service oracle-kiwix.service oracle-web.service oracle-openwebui.service
 sudo loginctl enable-linger "$USER"
 ```

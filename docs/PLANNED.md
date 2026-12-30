@@ -12,7 +12,7 @@ huge opt-in archives.
 | Item | Rough size | Why not automated yet |
 |---|---|---|
 | Protomaps US basemap z0-z15 | 17 GB | done 2026-12-29: `pmtiles extract` (go-pmtiles v1.31.2, `~/oracle-maintenance/bin`) from planet build `20261229.pmtiles` with a Natural Earth 10m USA border polygon; 13.5M tiles at `$ORACLE_HOME/maps/us.pmtiles` (symlink to the OS drive); serve with `pmtiles serve` |
-| OSM US extract + routing tiles | about 25 GB | geofabrik `us-latest.osm.pbf` (12.4 GB) downloading to `$ORACLE_HOME/maps/osm` (symlink to the OS drive); OSRM backend image pulled; extract/partition/customize build step pending |
+| OSM US routing (Valhalla) | 20 GB tiles + 20 GB tar + 12 GB pbf | done 2026-12-30: OSRM full-US extract does not fit this 62 GB host (needs >70 GB RAM+swap; killed at the cgroup cap), so the US was built with Valhalla instead: geofabrik `us-latest.osm.pbf` → `valhalla_build_tiles` (car/bike/foot/pedestrian profiles, admins + timezones; no elevation). Tiles at `$ORACLE_HOME/maps/valhalla/` (symlink to the OS drive); served on `127.0.0.1:8002` by the `valhalla` Quadlet. Rebuilds from the pbf take ~90 min; keep the pbf for that |
 | Survivor Library (`survivorlibrary`, Kiwix zimit) | 205 GB | in `sources.csv` as tier 4 (opt-in). Pre-1920s practical books; overlaps Gutenberg T/S/Q. Download only after Core indexing shows the real index size and >= 250 GB stays free |
 | Khan Academy (`khanacademy_en_all`) | 168 GB | mostly video; too big for the current disk budget |
 | Gutenberg full English (`gutenberg_en_all`) | 206 GB | the useful LCC classes (Q R S T U V G H L C J K Z) are in the manifest instead |

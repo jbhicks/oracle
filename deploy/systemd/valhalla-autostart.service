@@ -1,0 +1,15 @@
+# Autostart wrapper for the Quadlet-generated valhalla.service (same reason as
+# strixite-autostart.service: Quadlet's own [Install] symlink is evaluated after
+# default.target has already started on boot).
+[Unit]
+Description=Pull Quadlet valhalla.service into login autostart
+Wants=valhalla.service
+After=valhalla.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/true
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target
