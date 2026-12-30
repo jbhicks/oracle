@@ -3,11 +3,11 @@
 This is the runbook for rebuilding the Oracle after reinstalling Linux on the
 Z13. It assumes the Linux target is a fresh install on the same machine; the
 Windows baseline and exact versions are in
-[MACHINE_STATE.md](MACHINE_STATE.md).
+`MACHINE_STATE.md` (internal live-tree doc).
 
 > **Validate before wiping a working install.** These steps were written from the
 > Windows baseline and have since been executed on this machine; the live Linux
-> install is recorded at the end of [MACHINE_STATE.md](MACHINE_STATE.md). On a
+> install is recorded at the end of `MACHINE_STATE.md` (internal doc). On a
 > new machine, boot a live USB (Ubuntu 26.04 LTS or Fedora 43), run the GPU/model
 > smoke test in Phase 1, and only then repartition.
 >
@@ -44,7 +44,7 @@ Windows baseline and exact versions are in
    `local/quarantine/` (distribution-restricted PDFs), BIOS packages under
    `local/asus/`, and browser debug screenshots; copy those separately if you
    need them.
-3. Record the model list and versions ([MACHINE_STATE.md](MACHINE_STATE.md) is that record).
+3. Record the model list and versions (`MACHINE_STATE.md`, internal doc, is that record).
 4. Check BitLocker and Secure Boot **as administrator** before shrinking the
    Windows partition:
    `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`.
