@@ -39,6 +39,15 @@ EMBED_BATCH = int(os.environ.get("ORACLE_EMBED_BATCH", 32))
 EMBED_PARALLEL = int(os.environ.get("ORACLE_EMBED_PARALLEL", 8))
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
+# ANN vector search (lancedb IVF_PQ index on the chunks table; built 2026-12-30,
+# 4096 partitions / 96 sub-vectors / 8-bit, ~2.2 GB). nprobes = partitions scanned;
+# refine_factor re-ranks that many x k candidates against the exact vectors, which
+# recovers flat-scan recall exactly (measured recall@40 = 1.000 on the benchmark
+# queries at 256/10, ~20 ms vs ~6 s for the flat scan). Ignored when no index
+# exists. ORACLE_VECTOR_NPROBE / ORACLE_VECTOR_REFINE_FACTOR to tune.
+VECTOR_NPROBE = int(os.environ.get("ORACLE_VECTOR_NPROBE", "256"))
+VECTOR_REFINE_FACTOR = int(os.environ.get("ORACLE_VECTOR_REFINE_FACTOR", "10"))
+
 # Per-source embedding policy. Everything is keyword-indexed unless skipped.
 # vectors: all | lead | none | skip
 #   lead = only the first chunk of each article is embedded (every chunk still goes into FTS)

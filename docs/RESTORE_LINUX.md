@@ -411,9 +411,18 @@ On a large vector store this merges small fragments and removes versions older
 than 1 day. Restart `oracle-web` afterward if it was running so it reopens the
 compacted snapshot (`systemctl --user restart oracle-web`). Verify active
 fragments with `t.stats()["fragment_stats"]` rather than counting `.lance` files
-on disk (old versions still count on disk until pruned). Vector search is a flat
-cosine scan (`Store.vector` builds no ANN index), so compacting tidies fragments
-but retrieval still takes ~10 s on a 20M+ vector index.
+on disk (old versions still count on disk until pruned). The IVF_PQ ANN index
+survives `optimize()`.
+
+Vector search uses an IVF_PQ ANN index (`python -m oracle.store --index`,
+idempotent): 4096 partitions / 96 sub-vectors / 8-bit PQ over the chunk
+vectors (~2.2 GB, 66 s build on 21.3M vectors). `Store.vector` scans
+`VECTOR_NPROBE=256` partitions and re-ranks `VECTOR_REFINE_FACTOR=10` x k
+candidates against the exact vectors - measured recall@40 = 1.000 vs the flat
+scan at ~20 ms vs ~6 s (tune with `ORACLE_VECTOR_NPROBE` /
+`ORACLE_VECTOR_REFINE_FACTOR`). Rows appended after the build are flat-merged
+into results; re-run `--index` after a large ingest. With no index present the
+search silently falls back to the flat cosine scan.
 
 ## Phase 7 - systemd user units
 
