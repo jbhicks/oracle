@@ -37,7 +37,7 @@ the Linux ones. For where all the data comes from, see [docs/HYDRATION.md](docs/
 
 | Layer | Choice |
 |---|---|
-| Inference server | [strixite](https://github.com/shawnshekari/strixite) podman Quadlet on Linux (OpenAI API on `127.0.0.1:5300`); [Lemonade](https://lemonade-server.ai) over llama.cpp on Windows |
+| Inference server | [strixite](https://github.com/shawnshekari/strixite) podman Quadlet on Linux (OpenAI API on `:5300` (loopback + LAN)); [Lemonade](https://lemonade-server.ai) over llama.cpp on Windows |
 | Chat model | Qwen4-35B-A3B-Uncensored (5-bit) served by strixite; the picker list is `LLM_MODELS` in `oracle/config.py` |
 | Library reader | [Kiwix](https://kiwix.org) (`kiwix-serve`) over ZIM files: browsable with no AI |
 | Retrieval (RAG) | `oracle/` Python package: SQLite FTS5 (BM25) + LanceDB vectors, fused with reciprocal-rank fusion |
@@ -167,7 +167,7 @@ first, and can be re-indexed on its own with `scripts/index.sh -r`.
 
 | Port | Bind | Service |
 |---|---|---|
-| 5300 | `127.0.0.1` | strixite inference server (OpenAI API; default on Linux) |
+| 5300 | `0.0.0.0` (loopback + LAN) | strixite inference server (OpenAI API; default on Linux; ufw LAN subnet rule, see deploy/systemd/README.md) |
 | 13305 | `0.0.0.0` (LAN, no key by default) | Lemonade REST/OpenAI API (fallback / Windows) |
 | 8090 | `127.0.0.1` | Oracle web UI (`oracle.web`) |
 | 8091 | `127.0.0.1` | Embedder (`llama-server --embedding`) |
@@ -211,8 +211,9 @@ small non-git state; corpus, index and models are opt-in.
 - Cross-platform tools only: strixite or Lemonade/llama.cpp, kiwix-serve, Python, aria2.
 - WSL is not used. Windows runs natively; Linux is a native dual boot / install.
 - The manifest is the single source of truth for both script families.
-- Every server binds to `127.0.0.1` except the Lemonade API (the fallback
-  path), which can be exposed to the local subnet (`13305`) by firewall rule only.
+- Oracle web/OWUI/kiwix/embedder bind to `127.0.0.1`. The shipped strixite Quadlet
+  publishes `:5300` on `0.0.0.0` for LAN use (owner-approved), restricted to the LAN
+  subnet by ufw; Lemonade fallback can likewise use `13305` by subnet rule.
 
 ## Roadmap and considered ideas
 

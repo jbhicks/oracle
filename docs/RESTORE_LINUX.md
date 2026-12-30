@@ -197,7 +197,7 @@ same model, and is slower; keep the GPU path.
 
 The Oracle's default LLM is **strixite**: a podman Quadlet container running
 Qwen4-35B-A3B-Uncensored (5-bit experts) on the Strix Halo iGPU, publishing an
-OpenAI-compatible API on `127.0.0.1:5300` (`/health`, `/v1/models`,
+OpenAI-compatible API on `:5300` (`/health`, `/v1/models`, LAN + loopback;
 `/v1/chat/completions`). The repo ships everything needed in
 [deploy/systemd/](../deploy/systemd/): `strixite.container` (the Quadlet),
 `strixite-autostart.service` (a real `Wants=` unit — Quadlet's own `[Install]`
@@ -467,33 +467,37 @@ journalctl --user -u oracle-web -f
 
 ## Phase 8 — LAN exposure
 
-strixite and all four Oracle services bind `127.0.0.1` (the project's bind
-rule); LAN clients reach them through an SSH tunnel. If you serve through
-Lemonade instead (5c), it binds `0.0.0.0`; allow 13305 only from the current
-LAN subnet (replace `192.168.1.0/24` after a DHCP change):
+**strixite (`:5300`): LAN-reachable by default on this host (owner decision
+2026-12-29).** The shipped `strixite.container` has `PublishPort=0.0.0.0:5300:5300`
+and strixite runs with `--host 0.0.0.0`, so it listens on both loopback and the
+host's LAN IP. On hosts with ufw active (`DEFAULT_INPUT_POLICY="DROP"`, e.g. this
+Omarchy install), allow port 5300 from the LAN subnet only (substitute your subnet
+if not `192.168.1.0/24`):
 
 ```bash
-# ufw (Ubuntu)
-sudo ufw allow from 192.168.1.0/24 to any port 13305 proto tcp
-
-# firewalld (Fedora)
-sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=192.168.1.0/24 port port=13305 protocol=tcp accept'
-sudo firewall-cmd --reload
+sudo ufw allow from 192.168.1.0/24 to any port 5300 proto tcp comment "strixite LAN LLM"
 ```
 
-There is no API key in the current design: any device on that subnet can use the
-model. That is the owner's accepted trade-off; re-enable `LEMONADE_API_KEY` and
-`config.llm_headers()` if that changes. A LAN client also consumes the single GPU
-slot, which can swap the Oracle's model.
-
-Test from another machine:
+Test from another machine on the LAN:
 
 ```bash
-curl http://<linux-host-ip>:13305/api/v1/models
+curl http://<linux-host-ip>:5300/v1/models
 ```
 
-The Oracle UI (8090), Open WebUI (8095) and kiwix (8085) are bound to
-`127.0.0.1` and are reached through the Oracle page or an SSH tunnel.
+There is **no API key** on strixite's OpenAI API: any device on that subnet can
+use the model, and it has **1 slot** (`--total-slots 1`) — LAN clients share/queue
+with the Oracle's own local requests. strixite's RAM margin protection applies to
+all clients equally (under low `MemAvailable` it refuses K/V growth).
+
+To lock strixite back to loopback-only: edit `~/.config/containers/systemd/strixite.container`
+to `PublishPort=127.0.0.1:5300:5300`, run `systemctl --user daemon-reload && systemctl --user restart strixite.service`,
+and remove the ufw rule (`sudo ufw delete allow from 192.168.1.0/24 to any port 5300 proto tcp`).
+
+If you serve through Lemonade fallback instead (5c): allow `13305` from the LAN
+subnet only (`sudo ufw allow from 192.168.1.0/24 to any port 13305 proto tcp`).
+
+The Oracle UI (8090), Open WebUI (8095), kiwix (8085) and embedder (8091) remain
+bound to `127.0.0.1` and are reached locally or through an SSH tunnel.
 
 ## Phase 9 — verify the restore
 

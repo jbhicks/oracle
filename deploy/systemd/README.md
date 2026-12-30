@@ -65,10 +65,20 @@ journalctl --user -u oracle-web -f
 
 The live Linux host serves chat through **strixite**, a podman Quadlet container
 (`strixite.container`) running Qwen4-35B-A3B-Uncensored (5-bit experts) on the
-Strix Halo iGPU. It publishes an OpenAI-compatible API on `127.0.0.1:5300`
-(`/v1/models`, `/v1/chat/completions`, `/health`). `oracle-web` is pointed at it
-by the `oracle-web.service.d/strixite.conf` drop-in
+Strix Halo iGPU. It publishes an OpenAI-compatible API on `:5300`
+(`/v1/models`, `/v1/chat/completions`, `/health`) on `0.0.0.0` (loopback **and**
+LAN, owner-approved 2026-12-29). Local `oracle-web` is pointed at it by the
+`oracle-web.service.d/strixite.conf` drop-in
 (`ORACLE_LLM_BACKEND=openai`, `ORACLE_LLM_URL=http://127.0.0.1:5300/v1`).
+
+Other machines on the LAN reach it at `http://<host-lan-ip>:5300/v1` (model ID
+`qwen4-35b-a3b`). If host ufw is active (`DEFAULT_INPUT_POLICY="DROP"`), allow the
+LAN subnet once (`sudo ufw allow from 192.168.1.0/24 to any port 5300 proto tcp`).
+strixite's API has **no API key** and **1 shared slot** — LAN clients use the same
+slot and RAM margin as local `oracle-web`. To make strixite loopback-only again:
+change `PublishPort` in `strixite.container` back to `127.0.0.1:5300:5300`, run
+`systemctl --user daemon-reload && systemctl --user restart strixite`, and delete
+the ufw rule.
 
 > **Running scripts by hand needs the same env vars.** The drop-in only applies
 > to the `oracle-web` systemd unit. Running `scripts/battery.sh`, `scripts/ask.sh`
