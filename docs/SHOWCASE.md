@@ -13,7 +13,7 @@ library with cited sources, at ~60–70 tok/s on the GPU.
 | Curated books/manuals ([books.csv](../manifest/books.csv)) | 6,332 PDFs, 61 GB — agriculture, education, manuals, medical, radio, survival, repair, maps |
 | Bulk sources ([sources.csv](../manifest/sources.csv)) | 127 ZIMs/datasets, 415 GB — Wikipedia (incl. medicine maxi), WHO, iFixit, Zimgit (knots, water, food, first aid), Project Gutenberg classes, eEWB, … |
 | Corpus | 271 GB on the Ventoy USB NVMe (`~/oracle/corpus`) |
-| Index | ~121 GB / ~36.3M chunks (SQLite FTS5 + LanceDB vectors + ANN index) on the OS NVMe |
+| Index | ~121 GB / ~36.3M chunks on the OS NVMe: 21.3M dense vectors (LanceDB + ANN index) for every content source, plus ~15M keyword-only chunks by design (`EMBED_POLICY`: 10.8M wiktionary entries, lead-section vectors for wikisource/wikipedia) — SQLite FTS5 covers all of them |
 | Language model | `strixite/qwen4` — 35B MoE, 131,072 ctx, GPU, 1 slot, 60–70 tok/s |
 | Embedder | `bge-small-en-v1.5` on GPU (llama-server, `:8091`) |
 | Maps | Protomaps US basemap z0–z15 (13.5M tiles) + Valhalla car/bike/foot routing, served in the web UI at `/map` |

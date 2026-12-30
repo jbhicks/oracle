@@ -33,8 +33,8 @@ for part in "${PARTS[@]}"; do
   md5=$(md5sum "$out" | cut -d' ' -f1)
   gb=$(stat -c %s "$out" | awk '{printf "%.4f", $1/1e9}')
   if ! grep -q "^dailymed-$short," "$MAN"; then
-    label=${short%[0-9]*}; n=${short##*[a-z]}
-    kind=$([ "$label" = otc ] && echo "over-the-counter" || echo "prescription")
+    n=${short##*[a-z]}
+    case "$short" in otc*) kind="over-the-counter" ;; *) kind="prescription" ;; esac
     printf 'dailymed-%s,DailyMed SPL %s drug labels part %s (NLM public release),%s/%s,medical,%s,US gov public domain,3,md5:%s,dailymed-%s.md\n' \
       "$short" "$kind" "$n" "$BASE" "$part" "$gb" "$md5" "$short" >> "$MAN"
   fi
