@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Standing regression battery (retrieval + answer quality). Windows twin: scripts/battery.ps1
 #   ./scripts/battery.sh                # CORE structure checks (no LLM)
 #   ./scripts/battery.sh --llm          # also answer every question (slow)
