@@ -17,6 +17,11 @@ is `/srv/oracle` or another path, edit `Environment=ORACLE_HOME=` and the
 | `valhalla-autostart.service` | — | pulls the Quadlet `valhalla.service` into login autostart |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
 
+`oracle-web` (8090) also proxies the maps backends on the same origin: `/map`
+serves a vendored MapLibre GL page (`oracle/static/map/`, no CDN at runtime),
+`/map/tiles/{z}/{x}/{y}.mvt` forwards to `oracle-maps` and `POST /map/route`
+to Valhalla; `ORACLE_MAPS_URL` / `ORACLE_VALHALLA_URL` relocate them.
+
 ## Install
 
 The `oracle-*.service` units go in `~/.config/systemd/user/`. The strixite

@@ -105,6 +105,12 @@ LLM_MODELS = {
 KIWIX_URL = os.environ.get("ORACLE_KIWIX_URL", "http://127.0.0.1:8085")
 WEB_PORT = int(os.environ.get("ORACLE_WEB_PORT", 8090))
 
+# Maps front (/map): Protomaps tile server (oracle-maps.service) + Valhalla routing
+# engine (valhalla Quadlet). Both are optional; the page degrades gracefully when
+# one of them is down (status LEDs in the masthead).
+MAPS_URL = os.environ.get("ORACLE_MAPS_URL", "http://127.0.0.1:8096")
+VALHALLA_URL = os.environ.get("ORACLE_VALHALLA_URL", "http://127.0.0.1:8002")
+
 
 def ensure_dirs():
     for d in (INDEX, LOGS, MODELS / "embed"):

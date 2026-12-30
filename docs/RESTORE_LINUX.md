@@ -2,11 +2,12 @@
 
 This is the runbook for rebuilding the Oracle after reinstalling Linux on the
 Z13. It assumes the Linux target is a fresh install on the same machine; the
-Windows baseline and exact versions are recorded in your own
-`scripts/backup.sh` archive (or `scripts/status.sh` on the source machine).
+Windows baseline and exact versions are in
+[MACHINE_STATE.md](MACHINE_STATE.md).
 
 > **Validate before wiping a working install.** These steps were written from the
-> Windows baseline and have since been executed on this machine. On a
+> Windows baseline and have since been executed on this machine; the live Linux
+> install is recorded at the end of [MACHINE_STATE.md](MACHINE_STATE.md). On a
 > new machine, boot a live USB (Ubuntu 26.04 LTS or Fedora 43), run the GPU/model
 > smoke test in Phase 1, and only then repartition.
 >
@@ -19,8 +20,8 @@ Windows baseline and exact versions are recorded in your own
 - A Linux install with **200 GB+** free for the OS, venv, seed corpus and index.
   The current NVMe is 954 GB with 217 GB free on `C:`; shrink `C:` or use an
   external drive. The 28 GB partition is too small for the full corpus.
-- Your LAN subnet (DHCP; it roams) for the optional LAN model rule. Example below uses
-  `192.168.1.0/24` with host `192.168.1.50` — substitute your own subnet and address.
+- The current LAN subnet (DHCP; it roams). On 2026-12-05 it was
+  `192.168.1.0/24`, host `192.168.1.196`.
 - The BIOS setting for the iGPU UMA/frame buffer: ~**48 GB** (the baseline).
   If the BIOS is reset, re-set it before judging model memory.
 - Optional: an external copy of `oracle-state-*.tar.gz` from
@@ -43,7 +44,7 @@ Windows baseline and exact versions are recorded in your own
    `local/quarantine/` (distribution-restricted PDFs), BIOS packages under
    `local/asus/`, and browser debug screenshots; copy those separately if you
    need them.
-3. Record the model list and versions (`scripts/status.sh` / `scripts/doctor.sh`).
+3. Record the model list and versions ([MACHINE_STATE.md](MACHINE_STATE.md) is that record).
 4. Check BitLocker and Secure Boot **as administrator** before shrinking the
    Windows partition:
    `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`.
@@ -458,6 +459,13 @@ basemap is built per [PLANNED.md](PLANNED.md)); enable it after restoring those.
 tiles in `$ORACLE_HOME/maps/valhalla/` (built per [PLANNED.md](PLANNED.md), about
 20 GB tiles plus a 20 GB tar) and a `valhalla-autostart.service` wrapper to start
 at login.
+
+Both backends surface in the web UI at `http://127.0.0.1:8090/map`: a
+same-origin MapLibre GL page (vendored under `oracle/static/map/`, no CDN at
+runtime) with a dark Protomaps-style basemap and Valhalla routing. `oracle-web`
+proxies tiles (`/map/tiles/...`) and routes (`POST /map/route`) to the two
+services; relocate them with `ORACLE_MAPS_URL` / `ORACLE_VALHALLA_URL`. If a
+backend is down the page still loads and its status LED goes amber.
 
 Open WebUI is optional. Install its venv **before** enabling its unit; otherwise
 the unit restart-loops while the venv is missing:

@@ -220,6 +220,7 @@ button[type=submit]:disabled{cursor:wait;filter:saturate(.85)}
 .tab:hover{color:var(--accent);border-color:var(--accent)}
 .tab[aria-selected=true]{color:var(--bg);background:var(--accent);border-color:var(--accent);box-shadow:0 0 12px var(--glow)}
 .tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.tab{display:inline-flex;align-items:center;text-decoration:none}
 .tab-note{margin-left:auto;color:var(--muted);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase}
 .tab-note .live{color:var(--accent)}
 html.mode-chat .wrap{max-width:1560px}
@@ -297,6 +298,7 @@ html.mode-classic #chat-pane{display:none}
   <nav class=tabs role=tablist aria-label="Display mode">
     <button type=button class=tab role=tab id=tab-chat aria-controls=chat-pane aria-selected=false>CHAT</button>
     <button type=button class=tab role=tab id=tab-classic aria-controls=classic-pane aria-selected=false>CLASSIC</button>
+    <a class=tab href=/map aria-label="Map and routing">MAP</a>
     <span class=tab-note id=tab-note></span>
   </nav>
   <section id=chat-pane aria-label="Chat (Open WebUI, oracle model) with live sources">
@@ -849,6 +851,415 @@ OPENWEBUI_URL = os.environ.get(
     "ORACLE_OPENWEBUI_URL",
     "http://127.0.0.1:8095/?models=" + ",".join(_PICKER_MODELS),
 )
+
+# Vendored front-end assets for /map (MapLibre GL 5.24.2 UMD + Noto Sans glyph ranges,
+# served same-origin through /static/ so the page works fully offline).
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+MAP_PAGE = r"""<!doctype html>
+<html lang=en data-theme=green>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=color-scheme content=dark>
+<title>Oracle // Maps</title>
+<link rel=stylesheet href=/static/map/maplibre-gl.css>
+<script>
+try{var _t=localStorage.getItem('oracle-crt-theme');if(_t==='amber'||_t==='green')document.documentElement.setAttribute('data-theme',_t)}catch(e){}
+</script>
+<style>
+:root{
+  --bg:#070b08;
+  --bg-wash:#122116;
+  --panel:#0c140f;
+  --ink:#d8ffe4;
+  --muted:#7eaa88;
+  --accent:#3dff76;
+  --accent-2:#1a8a3e;
+  --line:rgba(61,255,118,.28);
+  --glow:rgba(61,255,118,.42);
+  --warn:#ffc85a;
+  --warn-bg:rgba(255,200,90,.08);
+  --font:ui-monospace,"Cascadia Mono","Cascadia Code","Consolas","Lucida Console","Menlo","DejaVu Sans Mono",monospace;
+}
+[data-theme=amber]{
+  --bg:#0c0905;
+  --bg-wash:#1c150a;
+  --panel:#140f08;
+  --ink:#ffe9b8;
+  --muted:#b89050;
+  --accent:#ffb124;
+  --accent-2:#a66c00;
+  --line:rgba(255,177,36,.3);
+  --glow:rgba(255,177,36,.4);
+  --warn:#ff7a45;
+  --warn-bg:rgba(255,122,69,.1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  font:16px/1.55 var(--font);
+  color:var(--ink);
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(ellipse 90% 60% at 50% -10%,var(--bg-wash),transparent 60%),
+    linear-gradient(rgba(61,255,118,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(61,255,118,.035) 1px,transparent 1px);
+  background-size:auto, 28px 28px, 28px 28px;
+  letter-spacing:.01em;
+  font-variant-numeric:tabular-nums;
+}
+.wrap{max-width:1560px;margin:0 auto;padding:1rem 1.2rem 1.4rem}
+.mast-top{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+h1{font-size:1.05rem;letter-spacing:.22em;margin:0;font-weight:700}
+.sep{color:var(--accent)}
+.hue{appearance:none;font:inherit;font-size:.68rem;font-weight:700;letter-spacing:.16em;cursor:pointer;
+  color:var(--muted);background:transparent;border:1px solid var(--line);padding:.3rem .8rem;margin-left:auto}
+.hue:hover{color:var(--accent);border-color:var(--accent)}
+.back{font-size:.72rem;letter-spacing:.14em;color:var(--muted);text-decoration:none;border:1px solid var(--line);padding:.3rem .8rem}
+.back:hover{color:var(--accent);border-color:var(--accent)}
+.strip{display:flex;gap:1.4rem;align-items:center;margin:.5rem 0 .9rem;font-size:.68rem;letter-spacing:.14em;color:var(--muted);flex-wrap:wrap}
+.strip .dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted);margin-right:.4rem;vertical-align:baseline}
+.strip .dot.up{background:var(--accent);box-shadow:0 0 8px var(--glow)}
+.strip .dot.down{background:var(--warn)}
+.maplayout{display:grid;grid-template-columns:330px 1fr;gap:1rem;align-items:start}
+@media (max-width:860px){.maplayout{grid-template-columns:1fr}#map{height:62vh}}
+.controls{border:1px solid var(--line);background:var(--panel);padding:.9rem 1rem;font-size:.8rem}
+.controls h2{font-size:.7rem;letter-spacing:.2em;color:var(--muted);margin:.1rem 0 .7rem;font-weight:700}
+.field{margin-bottom:.65rem}
+.field label{display:block;font-size:.64rem;letter-spacing:.18em;color:var(--muted);margin-bottom:.25rem}
+.field input,.field select{width:100%;font:inherit;font-size:.82rem;color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);padding:.45rem .6rem}
+.field input:focus,.field select:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+.btnrow{display:flex;gap:.5rem;margin:.8rem 0}
+.btnrow button{flex:1;appearance:none;font:inherit;font-size:.72rem;font-weight:700;letter-spacing:.18em;cursor:pointer;
+  color:var(--bg);background:var(--accent);border:1px solid var(--accent);padding:.5rem .6rem}
+.btnrow button.ghost{color:var(--muted);background:transparent}
+.btnrow button:hover{box-shadow:0 0 12px var(--glow)}
+.btnrow button.ghost:hover{color:var(--accent);border-color:var(--accent)}
+.readout{border:1px dashed var(--line);background:var(--bg);padding:.6rem .7rem;min-height:3.2rem;font-size:.78rem;white-space:pre-wrap}
+.readout .big{color:var(--accent);font-weight:700}
+.readout.err{color:var(--warn);border-color:var(--warn)}
+.hints{font-size:.66rem;color:var(--muted);letter-spacing:.04em;margin:.7rem 0 0}
+#map{height:calc(100vh - 190px);min-height:420px;border:1px solid var(--line);background:var(--panel)}
+.maplibregl-ctrl-attrib{font-size:.6rem}
+</style>
+<body>
+<div class=wrap>
+  <header>
+    <div class=mast-top>
+      <h1>ORACLE <span class=sep>//</span> MAPS</h1>
+      <a class=back href=/>&#8592; VAULT TERMINAL</a>
+      <button type=button class=hue id=theme-btn aria-pressed=false aria-label="Toggle phosphor or amber display">PHOSPHOR</button>
+    </div>
+    <div class=strip aria-label="Service status">
+      <span><span class=dot id=led-tiles aria-hidden=true></span>TILES // <span id=st-tiles>checking&#8230;</span></span>
+      <span><span class=dot id=led-route aria-hidden=true></span>ROUTING // <span id=st-route>checking&#8230;</span></span>
+      <span>US basemap z0&#8211;z15 &#183; Valhalla road graph</span>
+    </div>
+  </header>
+  <div class=maplayout>
+    <aside class=controls aria-label="Route controls">
+      <h2>ROUTE</h2>
+      <div class=field><label for=pa>FROM (lat, lon)</label>
+        <input id=pa placeholder="39.7392, -104.9903" autocomplete=off spellcheck=false></div>
+      <div class=field><label for=pb>TO (lat, lon)</label>
+        <input id=pb placeholder="38.8339, -104.8214" autocomplete=off spellcheck=false></div>
+      <div class=field><label for=costing>COSTING PROFILE</label>
+        <select id=costing>
+          <option value=auto selected>auto (car)</option>
+          <option value=motorcycle>motorcycle</option>
+          <option value=bicycle>bicycle</option>
+          <option value=pedestrian>pedestrian</option>
+        </select></div>
+      <div class=field><label for=units>UNITS</label>
+        <select id=units><option value=miles selected>miles</option><option value=kilometers>km</option></select></div>
+      <div class=btnrow>
+        <button type=button id=route-btn>ROUTE</button>
+        <button type=button id=clear-btn class=ghost>CLEAR</button>
+      </div>
+      <div class=readout id=readout aria-live=polite>STANDING BY &#8212; enter two points or click the map.</div>
+      <p class=hints>Click the map to drop FROM, then TO. Coordinates are decimal degrees (WGS84);
+        routing covers the contiguous US built from OSM. Tiles: Protomaps/OSM, served locally.</p>
+    </aside>
+    <div id=map role=application aria-label="US basemap with route overlay"></div>
+  </div>
+</div>
+<pre id=cerr hidden></pre>
+<script>
+(function(){
+  var oe = console.error.bind(console);
+  console.error = function(){
+    var o = document.getElementById('cerr');
+    if (o) o.textContent += Array.prototype.map.call(arguments, function(a){
+      return (a && a.stack) ? a.stack : String(a);
+    }).join(' | ') + '\n';
+    oe.apply(null, arguments);
+  };
+})();
+</script>
+<script src=/static/map/maplibre-gl.js></script>
+<script>
+(function(){
+  var KEY='oracle-crt-theme', root=document.documentElement, btn=document.getElementById('theme-btn');
+  function apply(t){
+    root.setAttribute('data-theme', t);
+    try{localStorage.setItem(KEY,t)}catch(e){}
+    if(!btn) return;
+    btn.textContent=t==='amber'?'AMBER':'PHOSPHOR';
+    btn.setAttribute('aria-pressed', t==='amber'?'true':'false');
+  }
+  apply(root.getAttribute('data-theme')||'green');
+  if(btn) btn.addEventListener('click', function(){ apply(root.getAttribute('data-theme')==='amber'?'green':'amber'); });
+})();
+
+/* ---- service status LEDs ---- */
+(function(){
+  function set(id, led, up, txt){
+    var el=document.getElementById(id), ld=document.getElementById(led);
+    if(!el) return;
+    el.textContent = up ? txt : 'DOWN';
+    ld.className = 'dot ' + (up ? 'up' : 'down');
+  }
+  fetch('/api/map-status').then(function(r){return r.json()}).then(function(d){
+    set('st-tiles','led-tiles', d.tiles, 'UP');
+    set('st-route','led-route', d.routing, 'UP');
+  }).catch(function(){
+    set('st-tiles','led-tiles', false, '?');
+    set('st-route','led-route', false, '?');
+  });
+})();
+
+/* ---- basemap style: Protomaps layer names on a dark terminal palette ---- */
+var STYLE = {
+  version: 8,
+  /* absolute URLs: maplibre v5 fetches tiles/glyphs inside an inlined worker
+     whose base URL cannot resolve root-relative paths */
+  glyphs: location.origin + '/static/map/glyphs/{fontstack}/{range}.pbf',
+  sources: {
+    us: {
+      type: 'vector',
+      tiles: [location.origin + '/map/tiles/{z}/{x}/{y}.mvt'],
+      minzoom: 0, maxzoom: 15,
+      attribution: 'Protomaps \u00a9 OpenStreetMap contributors'
+    }
+  },
+  layers: [
+    { id:'bg', type:'background', paint:{ 'background-color':'#0a1410' } },
+    { id:'landcover', type:'fill', source:'us', 'source-layer':'landcover',
+      paint:{ 'fill-color':[ 'match', ['get','kind'],
+        ['wood','forest'],'#12291a', ['grass','scrub','plant','farmland'],'#16281a',
+        ['sand','bare'],'#20241c', '#152218' ], 'fill-opacity':0.9 } },
+    { id:'landuse', type:'fill', source:'us', 'source-layer':'landuse',
+      paint:{ 'fill-color':[ 'match', ['get','kind'],
+        ['park','grass','forest','cemetery','garden','pitch','recreation_ground','farmyard'],'#14301d',
+        ['residential','retail','commercial','industrial','school','university','hospital','military'],'#191f19',
+        '#152218' ], 'fill-opacity':0.9 } },
+    { id:'water-poly', type:'fill', source:'us', 'source-layer':'water',
+      filter:['match', ['get','kind'], ['river','canal','stream','brook'], false, true],
+      paint:{ 'fill-color':[ 'match', ['get','kind'], ['glacier','ice'],'#7fa8b8', '#0d2836' ] } },
+    { id:'water-line', type:'line', source:'us', 'source-layer':'water',
+      filter:['match', ['get','kind'], ['river','canal','stream','brook'], true, false],
+      layout:{ 'line-cap':'round' },
+      paint:{ 'line-color':'#0d2836',
+        'line-width':['interpolate',['linear'],['zoom'], 6,0.4, 10,1.2, 14,3.5] } },
+    { id:'roads-casing', type:'line', source:'us', 'source-layer':'roads',
+      filter:['match', ['get','kind'], ['motorway','trunk'], true, false],
+      layout:{ 'line-cap':'round', 'line-join':'round' },
+      paint:{ 'line-color':'#0a1410',
+        'line-width':['interpolate',['linear'],['zoom'], 5,1.0, 10,2.6, 15,8.5] } },
+    { id:'roads', type:'line', source:'us', 'source-layer':'roads',
+      filter:['!=', ['get','kind'], 'aeroway'],
+      layout:{ 'line-cap':'round', 'line-join':'round' },
+      paint:{
+        'line-color':[ 'match', ['get','kind'],
+          ['motorway','trunk'],'#3a5a3e', ['primary'],'#33513a', ['major_road'],'#2c4634',
+          ['minor_road'],'#263c2d', ['path','track'],'#20321f', '#20321f' ],
+        'line-width':['interpolate',['linear'],['zoom'],
+          5, ['match',['get','kind'],['motorway','trunk','primary'],0.5,'major_road',0.35,0.2],
+          10,['match',['get','kind'],['motorway','trunk','primary'],1.4,'major_road',1.0,'minor_road',0.7,0.4],
+          15,['match',['get','kind'],['motorway','trunk','primary'],6,'major_road',4,'minor_road',2.4,1.2]]
+      } },
+    { id:'buildings', type:'fill', source:'us', 'source-layer':'buildings', minzoom:13,
+      paint:{ 'fill-color':'#222b22', 'fill-opacity':0.95 } },
+    { id:'boundaries', type:'line', source:'us', 'source-layer':'boundaries',
+      paint:{ 'line-color':'rgba(61,255,118,0.30)', 'line-width':1, 'line-dasharray':[3,2] } },
+    { id:'places', type:'symbol', source:'us', 'source-layer':'places',
+      layout:{
+        'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'], 3,9, 6,11, 10,15],
+        'text-offset':[0,1.1], 'text-max-width':8,
+        'text-transform':'uppercase'
+      },
+      paint:{ 'text-color':'#cfe8d6', 'text-halo-color':'#070b08', 'text-halo-width':1.4,
+        'text-opacity':['step',['zoom'], 14, 0.55, 1] } },
+    { id:'pois', type:'symbol', source:'us', 'source-layer':'pois', minzoom:14,
+      layout:{ 'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
+        'text-size':10, 'text-offset':[0,0.9], 'text-max-width':7 },
+      paint:{ 'text-color':'#8fb89a', 'text-halo-color':'#070b08', 'text-halo-width':1.2 } }
+  ]
+};
+
+var map = new maplibregl.Map({
+  container: 'map',
+  style: STYLE,
+  center: [-104.99, 39.74],
+  zoom: 4.6,
+  minZoom: 1.5,
+  maxZoom: 15,
+  maxBounds: [-128.5, 16, -64, 50],
+  maxBoundsViscosity: 0.75,
+  attributionControl: { compact: true }
+});
+window.oracleMap = map;  // test/debug handle (window.map is the #map div via named access)
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+
+/* route overlay, added once the style is ready */
+function ensureOverlay(){
+  if (map.getSource('route')) return;
+  map.addSource('route', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('ends', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addLayer({ id:'route-casing', type:'line', source:'route',
+    layout:{ 'line-cap':'round', 'line-join':'round' },
+    paint:{ 'line-color':'#070b08', 'line-width':7 } });
+  map.addLayer({ id:'route-line', type:'line', source:'route',
+    layout:{ 'line-cap':'round', 'line-join':'round' },
+    paint:{ 'line-color':'#3dff76', 'line-width':3.2 } });
+  map.addLayer({ id:'ends-a', type:'circle', source:'ends', filter:['==',['get','slot'],'a'],
+    paint:{ 'circle-radius':6, 'circle-color':'#3dff76', 'circle-stroke-color':'#070b08', 'circle-stroke-width':2 } });
+  map.addLayer({ id:'ends-b', type:'circle', source:'ends', filter:['==',['get','slot'],'b'],
+    paint:{ 'circle-radius':6, 'circle-color':'#ffc85a', 'circle-stroke-color':'#070b08', 'circle-stroke-width':2 } });
+}
+map.on('load', function(){
+  ensureOverlay();
+  map.getCanvas().style.cursor = 'crosshair';
+});
+
+/* ---- point picking: click = FROM, then TO, then FROM again ---- */
+var pickSlot = 'a';
+var pa = document.getElementById('pa'), pb = document.getElementById('pb');
+function setSlot(slot, lat, lon){
+  var el = slot === 'a' ? pa : pb;
+  el.value = lat.toFixed(4) + ', ' + lon.toFixed(4);
+  syncEnds();
+}
+map.on('click', function(e){
+  setSlot(pickSlot, e.lngLat.lat, e.lngLat.lng);
+  pickSlot = pickSlot === 'a' ? 'b' : 'a';
+});
+function parsePt(s){
+  var m = String(s || '').trim().match(/^(-?\d+(?:\.\d*)?)\s*[,\s]\s*(-?\d+(?:\.\d*)?)$/);
+  if (!m) return null;
+  var lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return [lat, lon];
+}
+function syncEnds(){
+  if (!map.getSource('ends')) return;
+  var feats = [];
+  var a = parsePt(pa.value), b = parsePt(pb.value);
+  if (a) feats.push({ type:'Feature', properties:{ slot:'a' }, geometry:{ type:'Point', coordinates:[a[1], a[0]] } });
+  if (b) feats.push({ type:'Feature', properties:{ slot:'b' }, geometry:{ type:'Point', coordinates:[b[1], b[0]] } });
+  map.getSource('ends').setData({ type:'FeatureCollection', features: feats });
+}
+pa.addEventListener('input', syncEnds);
+pb.addEventListener('input', syncEnds);
+
+/* ---- routing ---- */
+var readout = document.getElementById('readout');
+/* valhalla 3.5.1 always returns legs[].shape as a polyline6 string; decode it
+   (delta-encoded, 1e-6 precision) so the browser can draw it as [lon, lat] pairs. */
+function decodePolyline6(str){
+  var index = 0, lat = 0, lng = 0, coords = [], shift, result, byte;
+  function next(){
+    shift = 0; result = 0;
+    do {
+      byte = str.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return (result & 1) ? ~(result >> 1) : (result >> 1);
+  }
+  while (index < str.length) {
+    lat += next();
+    lng += next();
+    coords.push([lng / 1e6, lat / 1e6]);
+  }
+  return coords;
+}
+function fmtDur(sec){
+  sec = Math.round(sec);
+  var h = Math.floor(sec/3600), m = Math.round((sec % 3600)/60);
+  return h > 0 ? h + ' h ' + m + ' min' : m + ' min';
+}
+function doRoute(){
+  var a = parsePt(pa.value), b = parsePt(pb.value);
+  if (!a || !b){
+    readout.className = 'readout err';
+    readout.textContent = 'BAD INPUT // use decimal degrees, e.g. "39.7392, -104.9903"';
+    return;
+  }
+  readout.className = 'readout';
+  readout.textContent = 'ROUTING\u2026';
+  var body = {
+    locations: [ { lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] } ],
+    costing: document.getElementById('costing').value,
+    units: document.getElementById('units').value
+  };
+  fetch('/map/route', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); })
+    .then(function(res){
+      var d = res.j;
+      if (!res.ok || !d.trip){
+        readout.className = 'readout err';
+        readout.textContent = 'ROUTE FAILED // ' + (d.status_message || (res.ok ? 'no trip' : 'HTTP ' + res.status)) ;
+        return;
+      }
+      var t = d.trip, s = t.summary;
+      var unit = body.units === 'kilometers' ? 'km' : 'mi';
+      var lines = [];
+      (t.legs || []).forEach(function(leg, i){
+        if ((t.legs || []).length > 1) lines.push('leg ' + (i+1) + ': ' + leg.summary.length.toFixed(1) + ' ' + unit + ' \u00b7 ' + fmtDur(leg.summary.time));
+      });
+      var html = '<span class=big>' + s.length.toFixed(1) + ' ' + unit + '</span> \u00b7 ' + fmtDur(s.time)
+        + (s.has_highway ? ' \u00b7 highway' : '') + (s.has_toll ? ' \u00b7 tolls' : '') + (s.has_ferry ? ' \u00b7 ferry' : '');
+      readout.className = 'readout';
+      readout.innerHTML = html + (lines.length ? '\n' + lines.join('\n') : '');
+      /* draw the shape (polyline6 string, or geojson arrays if a future valhalla honours shape_format) */
+      var feats = [];
+      (t.legs || []).forEach(function(leg){
+        if (!leg.shape || !leg.shape.length) return;
+        var coords = (typeof leg.shape === 'string') ? decodePolyline6(leg.shape) : leg.shape;
+        if (coords.length) feats.push({ type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates: coords } });
+      });
+      var rsrc = map.getSource('route');
+      if (rsrc) rsrc.setData({ type:'FeatureCollection', features: feats });
+      if (feats.length){
+        var bb = feats[0].geometry.coordinates.reduce(function(acc, c){
+          return [ Math.min(acc[0], c[0]), Math.min(acc[1], c[1]), Math.max(acc[2], c[0]), Math.max(acc[3], c[1]) ];
+        }, [1e9, 1e9, -1e9, -1e9]);
+        map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 60, bottom: 60, left: 60, right: 60 }, maxZoom: 12, duration: 600 });
+      }
+    })
+    .catch(function(err){
+      readout.className = 'readout err';
+      readout.textContent = 'ROUTE FAILED // ' + err;
+    });
+}
+document.getElementById('route-btn').addEventListener('click', doRoute);
+[pb, pa].forEach(function(el){ el.addEventListener('keydown', function(e){ if (e.key === 'Enter') doRoute(); }); });
+document.getElementById('clear-btn').addEventListener('click', function(){
+  pa.value = ''; pb.value = '';
+  var rsrc = map.getSource('route');
+  if (rsrc) rsrc.setData({ type:'FeatureCollection', features:[] });
+  syncEnds();
+  readout.className = 'readout';
+  readout.textContent = 'STANDING BY \u2014 enter two points or click the map.';
+  map.easeTo({ center: [-104.99, 39.74], zoom: 4.6, duration: 500 });
+});
+</script>
+"""
 
 
 class Results:
@@ -1410,6 +1821,38 @@ class H(BaseHTTPRequestHandler):
             res = ask(qs.get("q", [""])[0], use_llm="raw" not in qs, st=self.st,
                       model=qs.get("model", [""])[0].strip() or None)
             return self._send(200, json.dumps(res, indent=2), "application/json")
+        if u.path == "/map":
+            return self._send(200, MAP_PAGE)
+        if u.path == "/api/map-status":
+            return self._json(200, {"tiles": _port_open(config.MAPS_URL),
+                                    "routing": _port_open(config.VALHALLA_URL)})
+        if u.path.startswith("/map/tiles/"):
+            # /map/tiles/{z}/{x}/{y}.mvt -> the local pmtiles server (same origin as the page,
+            # so the browser never needs CORS or a second host).
+            parts = u.path.rstrip("/").split("/")
+            if (len(parts) == 6 and parts[1] == "map" and parts[2] == "tiles"
+                    and parts[4].isdigit() and parts[5].endswith(".mvt") and parts[5][:-4].isdigit()):
+                z, x, y = parts[3], parts[4], parts[5][:-4]
+                try:
+                    r = requests.get(f"{config.MAPS_URL}/us/{z}/{x}/{y}.mvt", timeout=30)
+                except requests.RequestException:
+                    return self._send(502, "tile server unreachable", "text/plain; charset=utf-8")
+                if r.status_code != 200:
+                    return self._send(r.status_code, "tile not found", "text/plain; charset=utf-8")
+                # decompress on the way through (requests already gunzipped r.content)
+                return self._send(200, r.content, r.headers.get("Content-Type") or "application/x-protobuf")
+            return self._send(404, "not found")
+        if u.path.startswith("/static/"):
+            rel = urllib.parse.unquote(u.path[len("/static/"):]).lstrip("/")
+            p = (STATIC_DIR / rel).resolve()
+            if p != STATIC_DIR and STATIC_DIR in p.parents and p.is_file():
+                ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+                if p.suffix == ".js":
+                    ctype = "text/javascript; charset=utf-8"
+                elif p.suffix == ".pbf":
+                    ctype = "application/x-protobuf"
+                return self._send(200, p.read_bytes(), ctype)
+            return self._send(404, "not found")
         q = qs.get("q", [""])[0].strip()
         model = qs.get("model", [""])[0].strip()
         body = None
@@ -1436,6 +1879,25 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 return self._json(400, {"error": {"message": "bad request", "type": "invalid_request_error"}})
             return self._v1_chat(body)
+        if u.path == "/map/route":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 8192:
+                    raise ValueError("bad length")
+                body = json.loads(self.rfile.read(n).decode("utf-8"))
+                if not isinstance(body, dict):
+                    raise ValueError("bad body")
+            except Exception:
+                return self._json(400, {"error": {"message": "bad request", "type": "invalid_request_error"}})
+            body.setdefault("shape_format", "geojson")  # ignored by valhalla 3.5.1 (always polyline6);
+            # harmless: the client decodes polyline6 itself as a fallback.
+            try:
+                r = requests.post(config.VALHALLA_URL + "/route", json=body, timeout=60)
+            except requests.RequestException:
+                return self._json(502, {"error": {"message": "routing engine unreachable",
+                                                  "type": "server_error"}})
+            ctype = r.headers.get("Content-Type") or "application/json"
+            return self._send(r.status_code if r.status_code < 500 else 502, r.content, ctype)
         if u.path != "/api/stream":
             return self._send(405, "method not allowed", "text/plain; charset=utf-8")
         try:
