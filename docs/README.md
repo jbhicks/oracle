@@ -15,6 +15,7 @@ conversion used by strixite (Linux default) or GGUFs pulled by Lemonade
 | [PLANNED.md](PLANNED.md) | Sources not yet automated (maps, field guides, models) and the sourcing rules |
 | [HYDRATION.md](HYDRATION.md) | Rebuilding corpus, models and indexes from public sources (nothing binary in git) |
 | [RESTORE_LINUX.md](RESTORE_LINUX.md) | Step-by-step runbook to rebuild on a fresh Linux install |
+| [SHOWCASE.md](SHOWCASE.md) | What the library can do: numbers, sample answers, recent additions |
 | [../deploy/systemd/README.md](../deploy/systemd/README.md) | systemd user units + the strixite Quadlet (web, Open WebUI, kiwix, indexer, inference server) |
 | [../reference/critical-numbers.md](../reference/critical-numbers.md) | Vetted first-aid/water/dosage figures with primary-source URLs |
 

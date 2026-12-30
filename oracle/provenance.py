@@ -28,6 +28,8 @@ OVERRIDES = {
     "cd3wd": "curated",
     # independent edited magazine, not a community free-for-all
     "kiwix-solar.lowtechmagazine": "curated",
+    # the project's own maintained documentation site, bundled from meshtastic/meshtastic
+    "meshtastic-docs": "curated",
 }
 
 _OFFICIAL_DOMAINS = (

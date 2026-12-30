@@ -81,7 +81,7 @@ def discover(max_tier: int):
     man = manifest()
     found = []
     for p in config.CORPUS.rglob("*"):
-        if p.suffix.lower() not in (".zim", ".pdf") or not p.is_file():
+        if p.suffix.lower() not in (".zim", ".pdf", ".md") or not p.is_file():
             continue
         if Path(str(p) + ".aria2").exists() or Path(str(p) + ".part").exists():
             continue
@@ -237,8 +237,8 @@ def index_source(st: Store, writer: Writer, sid, p: Path, deadline):
             return firsts
         return list(range(len(rows)))
 
-    if kind == "pdf":
-        doc = extract.pdf_doc(p)
+    if kind in ("pdf", "md"):
+        doc = extract.md_doc(p) if kind == "md" else extract.pdf_doc(p)
         rows = [(next_id + i, sid, doc.title, h, doc.path, pg, t, 1 if policy != "none" else 0)
                 for i, (h, pg, t) in enumerate(chunk.chunk_blocks(doc.blocks))]
         writer.put((rows, emb_indices(rows, [0] if rows else []), sid,
@@ -313,7 +313,7 @@ def run_pass(st, writer, max_tier, only, deadline):
     for tier, size, sid, p in discover(max_tier):
         if only and sid != only:
             continue
-        if p.suffix.lower() == ".md":
+        if p.suffix.lower() == ".md" and p.is_relative_to(config.REFERENCE):
             if index_reference(st, writer.emb, sid, p):
                 did += 1
             continue

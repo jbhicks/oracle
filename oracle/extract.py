@@ -138,6 +138,42 @@ def _pdf_doc_isolated(path: Path | None, data: bytes | None, name: str) -> Doc:
         return Doc(title, path_, blocks)
 
 
+_MD_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_MD_IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MD_FRONT = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.S)
+
+
+def md_doc(path: Path) -> Doc:
+    """Markdown bundle -> Doc. One `# Title` page per section of a bundle like corpus/md/meshtastic-docs.md;
+    pages with `## ` sub-sections keep them in the heading. Blocks are (heading, text, page) like PDFs."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    title = _clean(path.stem.replace("-", " ").replace("_", " ")) or "markdown"
+    blocks: list = []
+    pages = re.split(r"(?m)^# ", _MD_FRONT.sub("", raw))[1:]
+    for pno, pg in enumerate(pages, 1):
+        lines = pg.split("\n", 1)
+        ptitle = _clean(lines[0])
+        body = lines[1] if len(lines) > 1 else ""
+        base = f"{title} > {ptitle}" if ptitle else title
+        secs = re.split(r"(?m)^## ", body)
+        for si, sec in enumerate(secs):
+            if si == 0:
+                heading, rest = base, sec
+            else:
+                sec_lines = sec.split("\n", 1)
+                heading = f"{base} > {_clean(sec_lines[0])}" if sec_lines[0].strip() else base
+                rest = sec_lines[1] if len(sec_lines) > 1 else ""
+            rest = _MD_COMMENT.sub(" ", rest)
+            rest = _MD_IMG.sub(" ", rest)
+            rest = _MD_LINK.sub(lambda m: m.group(1) or "", rest)
+            for para in re.split(r"\n\s*\n", rest):
+                para = para.strip(" \t")
+                if len(_clean(para)) > 3:
+                    blocks.append((heading, para, pno))
+    return Doc(title, path.name, blocks)
+
+
 def _pdf_doc_inner(path: Path | None = None, data: bytes | None = None, name: str = "") -> Doc:
     import pymupdf
 
