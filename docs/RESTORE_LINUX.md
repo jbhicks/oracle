@@ -450,6 +450,10 @@ systemctl --user enable --now strixite-autostart.service \
 sudo loginctl enable-linger "$USER"    # start at boot, before/without a login
 ```
 
+`oracle-maps.service` (8096) is **optional**: it needs `$ORACLE_HOME/tools/pmtiles`
+(go-pmtiles >= 1.31) and a `*.pmtiles` archive in `$ORACLE_HOME/maps/` (the US
+basemap is built per [PLANNED.md](PLANNED.md)); enable it after restoring those.
+
 Open WebUI is optional. Install its venv **before** enabling its unit; otherwise
 the unit restart-loops while the venv is missing:
 
@@ -621,6 +625,7 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 | `oracle-web.service` | 8090 | `oracle.web` |
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
+| `oracle-maps.service` | 8096 | `pmtiles serve` (optional; US basemap tiles from `$ORACLE_HOME/maps/`) |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
 | `lemond.service` (system, fallback) | 13305 | Lemonade |
 

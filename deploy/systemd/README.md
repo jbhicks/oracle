@@ -12,6 +12,7 @@ is `/srv/oracle` or another path, edit `Environment=ORACLE_HOME=` and the
 | `oracle-web.service` | 8090 | `scripts/webd.sh` (waits for the index, then `python -m oracle.web`) |
 | `oracle-openwebui.service` | 8095 | `scripts/openwebui.sh` |
 | `oracle-kiwix.service` | 8085 | `scripts/kiwixd.sh` watchdog |
+| `oracle-maps.service` | 8096 | `pmtiles serve` tile server for `$ORACLE_HOME/maps/us.pmtiles` (binary in `$ORACLE_HOME/tools/`) |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
 
 ## Install

@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle PMTiles tile server (127.0.0.1:8096)
+Documentation=file://%h/oracle/repo/docs/RESTORE_LINUX.md
+
+[Service]
+Type=simple
+# go-pmtiles >= 1.31 in $ORACLE_HOME/tools; serve takes a DIRECTORY and exposes
+# every *.pmtiles in it at /<tileset>/{z}/{x}/{y}.mvt (here: /us/...)
+ExecStart=%h/oracle/tools/pmtiles serve %h/oracle/maps --interface=127.0.0.1 --port=8096
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
