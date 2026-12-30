@@ -150,18 +150,30 @@ def compact_vectors() -> int:
 
     Every indexing batch appends a fragment; lancedb warns once fragments get
     small and numerous ("Table has N small fragments... Run optimize() to
-    compact fragments"). t.optimize() merges them and prunes old versions past
-    LanceDB's default window. Run ONLY with the indexer stopped.
+    compact fragments"). Pass explicit target_rows_per_fragment (default
+    target can leave small fragments unmerged), and report active fragment
+    stats via t.stats() (counting .lance files on disk overcounts because old
+    versions are retained). Prunes versions older than 1 day; restart
+    oracle-web afterward if it was running so it drops its old snapshot.
+    Run ONLY with the indexer stopped.
     """
+    from datetime import timedelta
     t0 = time.time()
     st = Store(readonly=True, cleanup=False)
     if st.tbl is None:
         print("no lance 'chunks' table found", file=sys.stderr)
         return 2
+    before = st.tbl.stats()["fragment_stats"]
+    print(f"before: {before}", flush=True)
     print(f"compacting {st.tbl.name} fragments (takes a few minutes on large tables)...", flush=True)
-    st.tbl.optimize()
+    st.tbl.optimize(
+        cleanup_older_than=timedelta(days=1),
+        compaction_options={"target_rows_per_fragment": 262144, "num_threads": 4},
+    )
+    st.tbl.checkout_latest()
     release_pool_memory()
-    print(f"optimize() finished in {time.time() - t0:.0f}s", flush=True)
+    after = st.tbl.stats()["fragment_stats"]
+    print(f"optimize() finished in {time.time() - t0:.0f}s\nafter: {after}", flush=True)
     return 0
 
 

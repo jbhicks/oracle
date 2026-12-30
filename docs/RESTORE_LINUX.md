@@ -407,10 +407,13 @@ cd "$ORACLE_HOME/repo"
 "$ORACLE_HOME/venv/bin/python" -m oracle.store --compact
 ```
 
-On a large vector store this rewrites tens of GB and takes several minutes.
-Vector search is a flat cosine scan (`Store.vector` builds no ANN index), so
-compacting tidies file overhead but does not make retrieval sub-second on a
-30M+ chunk index.
+On a large vector store this merges small fragments and removes versions older
+than 1 day. Restart `oracle-web` afterward if it was running so it reopens the
+compacted snapshot (`systemctl --user restart oracle-web`). Verify active
+fragments with `t.stats()["fragment_stats"]` rather than counting `.lance` files
+on disk (old versions still count on disk until pruned). Vector search is a flat
+cosine scan (`Store.vector` builds no ANN index), so compacting tidies fragments
+but retrieval still takes ~10 s on a 20M+ vector index.
 
 ## Phase 7 - systemd user units
 
