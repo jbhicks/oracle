@@ -11,17 +11,17 @@ huge opt-in archives.
 
 | Item | Rough size | Why not automated yet |
 |---|---|---|
-| Protomaps US basemap z0-z15 | 19 GB | needs `pmtiles extract` from the planet build; serve with `pmtiles serve` |
-| OSM US extract + routing tiles | about 25 GB | Valhalla or OSRM build step |
+| Protomaps US basemap z0-z15 | 17 GB | done 2026-12-29: `pmtiles extract` (go-pmtiles v1.31.2, `~/oracle-maintenance/bin`) from planet build `20261229.pmtiles` with a Natural Earth 10m USA border polygon; 13.5M tiles at `$ORACLE_HOME/maps/us.pmtiles` (symlink to the OS drive); serve with `pmtiles serve` |
+| OSM US extract + routing tiles | about 25 GB | geofabrik `us-latest.osm.pbf` (12.4 GB) downloading to `$ORACLE_HOME/maps/osm` (symlink to the OS drive); OSRM backend image pulled; extract/partition/customize build step pending |
 | Survivor Library (`survivorlibrary`, Kiwix zimit) | 205 GB | in `sources.csv` as tier 4 (opt-in). Pre-1920s practical books; overlaps Gutenberg T/S/Q. Download only after Core indexing shows the real index size and >= 250 GB stays free |
 | Khan Academy (`khanacademy_en_all`) | 168 GB | mostly video; too big for the current disk budget |
 | Gutenberg full English (`gutenberg_en_all`) | 206 GB | the useful LCC classes (Q R S T U V G H L C J K Z) are in the manifest instead |
 | wikiHow | - | no longer published on download.kiwix.org |
-| NLM DailyMed SPL bulk | about 5 GB zipped XML | ingest reads ZIM/PDF only; MedlinePlus + NHS medicines ZIMs cover consumer drug info |
-| Meshtastic docs | small | docs site is Markdown/HTML, not ZIM/PDF; build a ZIM with zimit or add a Markdown reader to ingest |
-| NGA Bowditch (Pub 9, current) | 0.1 GB | msi.nga.mil blocks scripted downloads; the 1977 DTIC edition is in `books.csv` |
-| ARRL band chart | small | only offered as an image |
-| CAWST, WEDC, ATTRA, FAO field guides | about 3 GB | free downloads but per-document pages; confirm license and add to `books.csv` by hand |
+| NLM DailyMed SPL bulk | about 5 GB zipped XML | ingest reads ZIM/PDF only; MedlinePlus + NHS medicines ZIMs cover consumer drug info; no DailyMed ZIM on download.kiwix.org |
+| Meshtastic docs | small | docs site is Markdown/HTML, not ZIM/PDF; build a ZIM with zimit or add a Markdown reader to ingest; no Meshtastic ZIM on download.kiwix.org |
+| NGA Bowditch (Pub 9, current) | 0.1 GB | msi.nga.mil blocks scripted downloads; the 1977 DTIC edition is in `books.csv`. Checked 2026-12-29: the 2024 edition (Vol 1+2) has direct `msi.nga.mil/api` URLs but both return 503 to scripts even with a browser UA |
+| ARRL band chart | small | done 2026-12-29: the 11x8 color chart is a real PDF download (`Hambands4_Color_11x8_5.pdf`, 1.1 MB); in `books.csv` as `arrl-hambands-chart` |
+| CAWST, WEDC, ATTRA, FAO field guides | about 3 GB | mostly done 2026-12-30: FEMA P-2064/P-2143/CPG-101/EFFAK, ARC *Responding to Emergencies*, and 4 ATTRA guides are in `books.csv`; CAWST HWTS 2011 + 4 FAO guides were already in. Remaining: CAWST sourcebooks and WEDC source documents sit behind JS portals (washresources.cawst.org / wedc-knowledge.lboro.ac.uk) with no stable direct PDF URLs; one ATTRA link (equipment-and-tools) serves HTML |
 | Hesperian books | - | personal-use only: kept in `$ORACLE_HOME/local/extra_sources.csv` (gitignored), never in the repo manifest |
 | Models (GGUF) | 50 GB core | chat weights: `strixw` conversion for strixite (Linux default, `~/models/strix-infer/`) or GGUF via Lemonade/Hugging Face (fallback); embedder GGUF in `$ORACLE_HOME/models` |
 
