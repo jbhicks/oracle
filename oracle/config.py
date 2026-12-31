@@ -63,12 +63,13 @@ EMBED_POLICY = {
 # Source ids listed here are indexed first (ahead of the rest of the same-tier queue).
 INDEX_FIRST = ["wikimed"]
 
-# Chat model server (OpenAI-compatible). Default is Lemonade; set ORACLE_LLM_URL to any /v1
-# base URL with ORACLE_LLM_BACKEND=openai for a plain OpenAI server (e.g. strixite).
-LLM_BASE_URL = os.environ.get("ORACLE_LLM_URL", "http://127.0.0.1:13305/api/v1")
+# Chat model server (OpenAI-compatible). Default is strixite (the live Linux host's
+# local model server, 127.0.0.1:5300). Lemonade is retired (legacy): set
+# ORACLE_LLM_BACKEND=lemonade + ORACLE_LLM_URL to bring it back.
+LLM_BASE_URL = os.environ.get("ORACLE_LLM_URL", "http://127.0.0.1:5300/v1")
 LEMONADE_URL = LLM_BASE_URL  # legacy alias; prefer LLM_BASE_URL
-LLM_IS_LEMONADE = os.environ.get("ORACLE_LLM_BACKEND", "lemonade") == "lemonade"
-LLM_CTX_TOKENS = int(os.environ.get("ORACLE_LLM_CTX", 4096))
+LLM_IS_LEMONADE = os.environ.get("ORACLE_LLM_BACKEND", "openai") == "lemonade"
+LLM_CTX_TOKENS = int(os.environ.get("ORACLE_LLM_CTX", 131072))
 
 # Conversation history budget — ONE knob for both layers: the web page trims the
 # thread client-side (MAXTURNS/MAXCHARS are injected from here at startup) and

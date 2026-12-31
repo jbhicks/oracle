@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Open WebUI front end (ChatGPT-style) on http://127.0.0.1:8095, localhost only. Windows twin: scripts/openwebui.ps1
-# Usage: openwebui.sh [port] [--background] [--lemonade]
+# Usage: openwebui.sh [port] [--background]
 # Install once: python3 -m venv "$ORACLE_HOME/openwebui/venv" && "$ORACLE_HOME/openwebui/venv/bin/pip" install open-webui
 ORACLE_HOME="${ORACLE_HOME:-$HOME/oracle}"
 ROOT="$ORACLE_HOME/openwebui"; EXE="$ROOT/venv/bin/open-webui"; DATA="$ROOT/data"
-PORT=8095; BG=0; LEM=0; ORACLE_PORT="${ORACLE_WEB_PORT:-8090}"
-for a in "$@"; do case "$a" in --background) BG=1;; --lemonade) LEM=1;; [0-9]*) PORT="$a";; esac; done
+PORT=8095; BG=0; ORACLE_PORT="${ORACLE_WEB_PORT:-8090}"
+for a in "$@"; do case "$a" in --background) BG=1;; [0-9]*) PORT="$a";; esac; done
 [ -x "$EXE" ] || { echo "Open WebUI is not installed: $EXE (see README, 'Open WebUI front end')" >&2; exit 1; }
 mkdir -p "$DATA" "$ORACLE_HOME/logs"
 URLS="http://127.0.0.1:$ORACLE_PORT/v1"; KEYS="none"
-if [ "$LEM" = 1 ]; then URLS="$URLS;http://127.0.0.1:13305/api/v1"; KEYS="$KEYS;none"; fi  # raw Lemonade models
 export DATA_DIR="$DATA" WEBUI_AUTH=False ENABLE_PERSISTENT_CONFIG=False
 export ENABLE_OLLAMA_API=False ENABLE_OPENAI_API=True OPENAI_API_BASE_URLS="$URLS" OPENAI_API_KEYS="$KEYS"
 export OFFLINE_MODE=True HF_HUB_OFFLINE=1 RAG_EMBEDDING_MODEL_AUTO_UPDATE=False RAG_RERANKING_MODEL_AUTO_UPDATE=False

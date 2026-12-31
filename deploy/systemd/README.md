@@ -72,7 +72,7 @@ journalctl --user -u strixite -f
 journalctl --user -u oracle-web -f
 ```
 
-## Inference server: strixite (or Lemonade)
+## Inference server: strixite
 
 The live Linux host serves chat through **strixite**, a podman Quadlet container
 (`strixite.container`) running Qwen4-35B-A3B-Uncensored (5-bit experts) on the
@@ -91,11 +91,12 @@ change `PublishPort` in `strixite.container` back to `127.0.0.1:5300:5300`, run
 `systemctl --user daemon-reload && systemctl --user restart strixite`, and delete
 the ufw rule.
 
-> **Running scripts by hand needs the same env vars.** The drop-in only applies
-> to the `oracle-web` systemd unit. Running `scripts/battery.sh`, `scripts/ask.sh`
-> or `python -m oracle.*` from a plain shell without these variables makes them
-> fall back to the built-in default (Lemonade on `127.0.0.1:13305`) and fail with
-> connection errors if Lemonade is stopped:
+> **Running scripts by hand no longer needs env vars.** Since the 2026-12-31
+> Lemonade retirement, `oracle/config.py` defaults to strixite
+> (`ORACLE_LLM_URL=http://127.0.0.1:5300/v1`, OpenAI backend, 131072 ctx), so
+> `scripts/battery.sh`, `scripts/ask.sh` and `python -m oracle.*` from a plain
+> shell hit the right server out of the box. The `oracle-web` drop-in keeps the
+> values explicit for the service. To point at a different backend:
 >
 > ```bash
 > export ORACLE_LLM_BACKEND=openai ORACLE_LLM_URL=http://127.0.0.1:5300/v1 ORACLE_LLM_CTX=131072
@@ -125,18 +126,23 @@ in reliably on every login.
 > # revert: systemctl --user unmask podman-user-wait-network-online.service
 > ```
 
-**Lemonade is the fallback and the Windows path.** Its `.deb`/`.rpm` installs a
-**system** service (`lemond`), not a user unit, on `127.0.0.1:13305`:
+**Lemonade is retired on this host (2026-12-31) and remains the Windows path.**
+On Linux the stack was removed: `lemonade.service`/`lemonade-load.service`,
+`~/.local/lemonade`, `~/.config/lemonade` (captured in
+`$ORACLE_HOME/local/lemonade-config/`), `lemonade-load-qwen4`, the 34 GB
+Q4_K_M GGUF (OS-drive `models-fallback/`) and the unreferenced mmproj. The
+vulkan `llama-server` build the embedder ran from now lives in
+`$ORACLE_HOME/tools/llama.cpp/` — `oracle/embed.py` finds it there first.
+Reinstalls on Linux would use the package's **system** service (`lemond`):
 
 ```bash
 sudo systemctl enable --now lemond
 sudo systemctl status lemond
 ```
 
-To revert the Linux host to Lemonade: `systemctl --user stop strixite`, remove
-the `oracle-web.service.d/strixite.conf` drop-in, `systemctl --user
-daemon-reload`, re-enable the Lemonade service (`lemonade-load.service` on this
-host, or `lemond`), then `systemctl --user restart oracle-web.service`. The
+To bring Lemonade back on the Linux host: reinstall the package (plus the Q4_K_M
+GGUF), then `ORACLE_LLM_BACKEND=lemonade ORACLE_LLM_URL=http://127.0.0.1:13305/api/v1`
+(or swap the `oracle-web` drop-in back). The
 Oracle web UI starts fine before either server is up; the stats strip and answers
 just show offline until the inference server answers.
 

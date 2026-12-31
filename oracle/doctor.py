@@ -208,8 +208,8 @@ def check_llm() -> None:
         if ids:
             add(PASS, "llm server",
                 f"strixite at http://127.0.0.1:5300/v1 ({', '.join(ids)}); "
-                "Lemonade is down — set ORACLE_LLM_BACKEND=openai and "
-                "ORACLE_LLM_URL=http://127.0.0.1:5300/v1 to make it the default")
+                "Lemonade is down — strixite is the default backend "
+                "(unset ORACLE_LLM_BACKEND to use it)")
         else:
             add(FAIL, "lemonade", f"no 200 from {base}/health")
         return

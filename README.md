@@ -20,7 +20,8 @@ It is built for one laptop (an ASUS ROG Flow Z13 with a Ryzen AI Max+ 395,
 Working system, running on Linux (Omarchy/Hyprland): corpus downloaded and
 indexed, web UI, Open WebUI front end, Kiwix library and the local model all
 served on the loopback interface. The Windows scripts are maintained twins of
-the Linux ones. For where all the data comes from, see [docs/HYDRATION.md](docs/HYDRATION.md).
+the Linux ones. See [docs/MACHINE_STATE.md](docs/MACHINE_STATE.md) for the
+current machine baseline.
 
 ## Documentation map
 
@@ -28,10 +29,13 @@ the Linux ones. For where all the data comes from, see [docs/HYDRATION.md](docs/
 |---|---|
 | [docs/README.md](docs/README.md) | Index of every document in the repo |
 | [docs/PLANNED.md](docs/PLANNED.md) | Sources not yet automated (maps, field guides, models) |
+| [docs/MACHINE_STATE.md](docs/MACHINE_STATE.md) | Hardware/software/paths baseline of a working install |
 | [docs/HYDRATION.md](docs/HYDRATION.md) | Where data, models and indexes come from — rebuild from this repo alone |
 | [docs/RESTORE_LINUX.md](docs/RESTORE_LINUX.md) | Step-by-step runbook to rebuild on a fresh Linux install |
 | [deploy/systemd/README.md](deploy/systemd/README.md) | systemd user units + the strixite Quadlet (web, Open WebUI, kiwix, indexer, inference server) |
 | [reference/critical-numbers.md](reference/critical-numbers.md) | Vetted first-aid/water/dosage figures with primary-source URLs |
+| [AGENTS.md](AGENTS.md) | Internal: working agreements for AI agents on this repo |
+| [docs/AGENT_BOARD.md](docs/AGENT_BOARD.md) | Internal: agent task board and project log |
 
 ## How it works
 
@@ -168,7 +172,7 @@ first, and can be re-indexed on its own with `scripts/index.sh -r`.
 | Port | Bind | Service |
 |---|---|---|
 | 5300 | `0.0.0.0` (loopback + LAN) | strixite inference server (OpenAI API; default on Linux; ufw LAN subnet rule, see deploy/systemd/README.md) |
-| 13305 | `0.0.0.0` (LAN, no key by default) | Lemonade REST/OpenAI API (fallback / Windows) |
+| 13305 | `0.0.0.0` (LAN, no key by default) | Lemonade REST/OpenAI API — Windows path; retired on the Linux host (2026-12-31) |
 | 8090 | `127.0.0.1` | Oracle web UI (`oracle.web`) |
 | 8091 | `127.0.0.1` | Embedder (`llama-server --embedding`) |
 | 8095 | `127.0.0.1` | Open WebUI |
@@ -182,8 +186,9 @@ autostarted (it is heavy); start it by hand after login.
 
 ## Restore, move or rebuild
 
-The full runbook is [docs/RESTORE_LINUX.md](docs/RESTORE_LINUX.md); hydration
-from public sources is [docs/HYDRATION.md](docs/HYDRATION.md). Short version:
+The full runbook is [docs/RESTORE_LINUX.md](docs/RESTORE_LINUX.md) and the
+machine baseline is [docs/MACHINE_STATE.md](docs/MACHINE_STATE.md). Short
+version:
 
 ```bash
 git clone https://github.com/jbhicks/oracle.git ~/oracle/repo && cd ~/oracle/repo && ./bootstrap.sh
@@ -213,7 +218,7 @@ small non-git state; corpus, index and models are opt-in.
 - The manifest is the single source of truth for both script families.
 - Oracle web/OWUI/kiwix/embedder bind to `127.0.0.1`. The shipped strixite Quadlet
   publishes `:5300` on `0.0.0.0` for LAN use (owner-approved), restricted to the LAN
-  subnet by ufw; Lemonade fallback can likewise use `13305` by subnet rule.
+  subnet by ufw; Lemonade (the Windows path) can likewise use `13305` by subnet rule.
 
 ## Roadmap and considered ideas
 

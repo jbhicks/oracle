@@ -11,7 +11,7 @@ working system from public downloads.
 | ZIM archives + PDF books/guides | `$ORACLE_HOME/corpus/` | `manifest/sources.csv` and `manifest/books.csv` (public URLs) |
 | Embedder GGUF (`bge-small-en-v1.5-f16.gguf`) | `$ORACLE_HOME/models/embed/` | HuggingFace (`CompendiumLabs/bge-small-en-v1.5-gguf`, URL in `oracle/config.py`); downloaded automatically |
 | RAG index (`oracle.db` + `vectors/`) | `$ORACLE_HOME/index/` | Built locally by the indexer from the corpus (SQLite FTS5 + LanceDB) |
-| Chat LLM weights | Lemonade cache or your chosen server | HuggingFace GGUF or `strixw` conversion (see below) |
+| Chat LLM weights | strixite (default) or your chosen server | `strixw` conversion (see below); the Lemonade GGUF fallback was retired 2026-12-31 |
 | Kiwix binary tools | `$ORACLE_HOME/tools/` | Fetched by `./bootstrap.sh` / `bootstrap.ps1` |
 
 ## 1. Bootstrap (creates `$ORACLE_HOME`, venv, kiwix-tools)
@@ -61,9 +61,12 @@ the indexer incrementally skips already-indexed files.
 
 ## 4. Chat model backend (two supported modes)
 
-### Mode A — Lemonade (default, router with model switching)
+### Mode A — Lemonade (Windows path; retired on the Linux host 2026-12-31)
 
-Default `ORACLE_LLM_URL` is `http://127.0.0.1:13305/api/v1` (`ORACLE_LLM_BACKEND` defaults to `lemonade`).
+Was the Linux default until 2026-12-31. To use it: `ORACLE_LLM_BACKEND=lemonade`
+with `ORACLE_LLM_URL=http://127.0.0.1:13305/api/v1`. The Linux install
+(`lemonade.service`, `~/.local/lemonade`, the 34 GB Q4_K_M GGUF) was removed;
+the config JSONs are kept in `$ORACLE_HOME/local/lemonade-config/`.
 
 1. Install Lemonade **2026.50.5+** (`qwen4exp` support needed for Qwen4).
 2. Install a llama.cpp backend and pull a model via its REST API:
@@ -90,9 +93,11 @@ Default `ORACLE_LLM_URL` is `http://127.0.0.1:13305/api/v1` (`ORACLE_LLM_BACKEND
 4. Set `LLM_MODELS` in `oracle/config.py` to the `model_name` IDs you want listed in the
    Open WebUI / classic picker (picker "Auto" uses whatever Lemonade currently has loaded).
 
-### Mode B — strixite or any plain OpenAI-compatible server
+### Mode B — strixite or any plain OpenAI-compatible server (default)
 
-Set these environment variables for `oracle-web` (systemd user drop-in, container env, or shell):
+These are the built-in `oracle/config.py` defaults since 2026-12-31
+(`ORACLE_LLM_URL=http://127.0.0.1:5300/v1`, OpenAI backend); the env vars below
+remain for other servers or explicit pinning:
 ```bash
 export ORACLE_LLM_BACKEND=openai
 export ORACLE_LLM_URL=http://127.0.0.1:5300/v1     # any /v1 base URL ending without /chat/completions

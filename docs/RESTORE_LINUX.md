@@ -3,11 +3,11 @@
 This is the runbook for rebuilding the Oracle after reinstalling Linux on the
 Z13. It assumes the Linux target is a fresh install on the same machine; the
 Windows baseline and exact versions are in
-`MACHINE_STATE.md` (internal live-tree doc).
+[MACHINE_STATE.md](MACHINE_STATE.md).
 
 > **Validate before wiping a working install.** These steps were written from the
 > Windows baseline and have since been executed on this machine; the live Linux
-> install is recorded at the end of `MACHINE_STATE.md` (internal doc). On a
+> install is recorded at the end of [MACHINE_STATE.md](MACHINE_STATE.md). On a
 > new machine, boot a live USB (Ubuntu 26.04 LTS or Fedora 43), run the GPU/model
 > smoke test in Phase 1, and only then repartition.
 >
@@ -44,7 +44,7 @@ Windows baseline and exact versions are in
    `local/quarantine/` (distribution-restricted PDFs), BIOS packages under
    `local/asus/`, and browser debug screenshots; copy those separately if you
    need them.
-3. Record the model list and versions (`MACHINE_STATE.md`, internal doc, is that record).
+3. Record the model list and versions ([MACHINE_STATE.md](MACHINE_STATE.md) is that record).
 4. Check BitLocker and Secure Boot **as administrator** before shrinking the
    Windows partition:
    `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`.
@@ -106,7 +106,9 @@ echo 'export ORACLE_HOME="$HOME/oracle"' >> ~/.profile
 aria2, python3, git, curl and the portable kiwix-tools.
 
 **If you choose `/srv/oracle`** (recommended if you also want the Lemonade system
-service to see the data), create it first and keep it owned by your user:
+service to see the data — legacy rationale: Lemonade was retired on the live
+host 2026-12-31, but this still applies if it is ever reinstated), create it
+first and keep it owned by your user:
 
 ```bash
 sudo install -d -o "$USER" -g "$USER" /srv/oracle
@@ -176,9 +178,12 @@ a wheel from PyPI.
 
 The Oracle looks for `llama-server` in this order: `$ORACLE_LLAMA_SERVER`, a
 binary under `$ORACLE_HOME/tools/llama.cpp` (searched recursively), `PATH`, then
-`~/.cache/lemonade/bin/llamacpp/{vulkan,rocm,cpu}`.
+Lemonade's bundled builds (`~/.cache/lemonade/bin/llamacpp/...` or
+`~/.local/lemonade/cache/bin/llamacpp/...`).
 
 The cleanest restore is a standalone llama.cpp under `$ORACLE_HOME/tools`:
+(the live host's vulkan build was rescued from the retired Lemonade and now
+lives at `$ORACLE_HOME/tools/llama.cpp/llamacpp/vulkan/`):
 
 ```bash
 mkdir -p "$ORACLE_HOME/tools/llama.cpp"
@@ -252,7 +257,13 @@ Tuning notes (all live in `strixite.container`):
   `systemctl --user restart strixite`; `journalctl --user -u strixite` shows
   why.
 
-### 5c. Lemonade (fallback; also the Windows path)
+### 5c. Lemonade (legacy fallback; also the Windows path)
+
+**Retired on the live Linux host 2026-12-31**: `lemonade.service`/
+`lemonade-load.service`, `~/.local/lemonade`, `~/.config/lemonade` (JSONs kept
+in `$ORACLE_HOME/local/lemonade-config/`), `lemonade-load-qwen4` and the 34 GB
+Q4_K_M GGUF were removed; `oracle/config.py` now defaults to strixite. This
+section is only for reinstating Lemonade (or a fresh Windows-style install).
 
 Lemonade is the fallback inference server and the original Windows path. It
 serves Qwen3.6-35B-A3B (the pre-strixite default) and can serve Qwen4
@@ -642,7 +653,7 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 | `valhalla.service` (Quadlet) | 8002 | Valhalla routing engine (optional; US OSM tiles) |
 | `valhalla-autostart.service` | — | pulls the Quadlet `valhalla.service` into login autostart |
 | `oracle-index.service` | 8091 + indexer | `scripts/index.sh -w 10` |
-| `lemond.service` (system, fallback) | 13305 | Lemonade |
+| `lemond.service` (system, legacy fallback — retired on the live host) | 13305 | Lemonade |
 
 ### Restore checklist
 
@@ -654,8 +665,8 @@ Do not copy the Windows `builtin.`/`extra.` entries for deleted models.
 - [ ] strixite weights converted (`strixw`) and under `$ORACLE_HOME/models/strix-infer`
 - [ ] strixite Quadlet + autostart installed; `127.0.0.1:5300/health` OK
 - [ ] oracle-web pointed at strixite (`oracle-web.service.d/strixite.conf`)
-- [ ] (fallback path) Lemonade 2026.50.5+ installed, `lemond` up, models in `/srv/lemonade/models`
-- [ ] (fallback path) Qwen3.6 pulled; health/models OK
+- [ ] (optional legacy) Lemonade 2026.50.5+ installed, `lemond` up, models in `/srv/lemonade/models`
+- [ ] (optional legacy) Qwen3.6 pulled; health/models OK
 - [ ] reference re-indexed; corpus/index running
 - [ ] user units + strixite autostart enabled + linger
 - [ ] (fallback path) firewall allows 13305 only from the LAN subnet

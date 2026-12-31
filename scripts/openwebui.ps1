@@ -1,7 +1,7 @@
 # Open WebUI front end (ChatGPT-style) on http://127.0.0.1:8095, localhost only. Linux twin: scripts/openwebui.sh
 # Its "oracle" model is Oracle's own RAG pipeline (web UI server, /v1) so answers carry citations.
 # Install once: python -m venv $OH\openwebui\venv ; $OH\openwebui\venv\Scripts\pip install open-webui
-param([int]$Port = 8095, [switch]$Background, [switch]$Lemonade, [int]$OraclePort = 8090)
+param([int]$Port = 8095, [switch]$Background, [int]$OraclePort = 8090)
 $OH = if ($env:ORACLE_HOME) { $env:ORACLE_HOME } else { 'C:\Oracle' }
 $Root = Join-Path $OH 'openwebui'
 $Exe = Join-Path $Root 'venv\Scripts\open-webui.exe'
@@ -9,7 +9,6 @@ if (-not (Test-Path $Exe)) { Write-Error "Open WebUI is not installed: $Exe (see
 $Data = Join-Path $Root 'data'
 New-Item -ItemType Directory -Force $Data, (Join-Path $OH 'logs') | Out-Null
 $urls = "http://127.0.0.1:$OraclePort/v1"; $keys = 'none'
-if ($Lemonade) { $urls += ';http://127.0.0.1:13305/api/v1'; $keys += ';none' }   # raw Lemonade models; picking an unloaded one makes Lemonade swap models
 $e = @{
   DATA_DIR = $Data; WEBUI_AUTH = 'False'; ENABLE_PERSISTENT_CONFIG = 'False'
   ENABLE_OLLAMA_API = 'False'; ENABLE_OPENAI_API = 'True'; OPENAI_API_BASE_URLS = $urls; OPENAI_API_KEYS = $keys

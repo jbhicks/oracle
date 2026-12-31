@@ -80,6 +80,9 @@ def _add(tar: tarfile.TarFile, path: Path, arcname: str,
 
 
 def _lemonade_config_dirs() -> list[Path]:
+    # Lemonade was retired on the Linux host 2026-12-31; its config JSONs now
+    # live under local/lemonade-config/ (captured by the local/ backup entry).
+    # This only fires if a Lemonade install is ever reinstated.
     dirs = [Path.home() / ".config" / "lemonade"]
     if not config.IS_WIN:
         dirs.append(Path("/var/lib/lemonade"))
